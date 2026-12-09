@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from ..content import scenarios as sc
 from ..content.domains import DOMAINS
+from ..content.localization import Locale
 from ..content.scenarios import Scenario
 from . import progress
 from .ui import UI
@@ -50,9 +51,10 @@ class Pick:
     why: str
 
 
-def recommend(data: dict | None = None, limit: int = 3) -> list[Pick]:
+def recommend(data: dict | None = None, limit: int = 3, *, locale: Locale | None = None) -> list[Pick]:
     """Unpassed labs first (on-ramp, then easiest, weak domain ahead), then guided passes to retry unguided."""
     data = progress.load() if data is None else data
+    t = (locale or Locale()).text
     recs = data["scenarios"]
     weak = weakest_domain(data)
     weak_name = weak[0] if weak else None
@@ -69,12 +71,12 @@ def recommend(data: dict | None = None, limit: int = 3) -> list[Pick]:
 
     def reason(s: Scenario, retry: bool) -> str:
         if retry:
-            return "passed with guidance; prove it as an unguided incident"
+            return t("passed with guidance; prove it as an unguided incident")
         if ON_RAMP in s.tags:
-            return "on-ramp: the basics every other lab assumes"
+            return t("on-ramp: the basics every other lab assumes")
         if weak and s.domain == weak_name:
-            return f"your weakest domain in recent exams ({weak[1]:.0f}%)"
-        return f"{s.difficulty}, not passed yet"
+            return t("your weakest domain in recent exams ({0:.0f}%)", weak[1])
+        return t("{0}, not passed yet", t(s.difficulty))
 
     todo = sorted((s for s in sc.load_all() if not recs.get(s.id, {}).get("passed")), key=rank)
     picks = [Pick(s, f"greenray lab {s.code}", reason(s, False)) for s in todo]
@@ -87,24 +89,24 @@ def recommend(data: dict | None = None, limit: int = 3) -> list[Pick]:
 
 
 def show_next(ui: UI) -> None:
-    picks = recommend()
+    picks = recommend(locale=ui.locale)
     if not picks:
-        ui.out(ui.green("Every scenario is passed, unguided. Keep sharp with: greenray mock"))
+        ui.out(ui.green(ui.t("Every scenario is passed, unguided. Keep sharp with: greenray mock")))
         return
     top = picks[0]
     s = top.scenario
     body = [
-        f"{ui.bold(s.title)}",
+        ui.bold(ui.locale.scenario(s, "title")),
         f"{s.code} · {s.id}",
-        f"{s.domain} · {ui.level(s.difficulty, s.difficulty)} · ~{s.time_limit_min} min",
-        f"Why: {top.why}",
+        ui.t("{0} · {1} · ~{2} min", ui.t(s.domain), ui.level(s.difficulty, ui.t(s.difficulty)), s.time_limit_min),
+        ui.t("Why: {0}", top.why),
         "",
         f"  {top.command}",
     ]
     ui.out("")
-    ui.out(ui.panel("\n".join(body), title="Practise next"))
+    ui.out(ui.panel("\n".join(body), title=ui.t("Practise next")))
     if len(picks) > 1:
-        ui.out(ui.dim("Then: " + "   ".join(p.command.removeprefix("greenray ") for p in picks[1:])))
+        ui.out(ui.dim(ui.t("Then: ") + "   ".join(p.command.removeprefix("greenray ") for p in picks[1:])))
 
 
 # ---------------------------------------------------------------- four-week plan
@@ -166,19 +168,22 @@ def plan() -> list[tuple[str, str, list[list[str]]]]:
 def show_plan(ui: UI) -> None:
     recs = progress.load()["scenarios"]
     ui.out("")
-    ui.out(ui.bold("Four-week plan: five study days a week, 30 to 60 minutes a day. Commands are `greenray ...`."))
+    ui.out(
+        ui.bold(ui.t("Four-week plan: five study days a week, 30 to 60 minutes a day. Commands are `greenray ...`."))
+    )
     for w, (title, focus, days) in enumerate(plan(), 1):
         rows, styles = [], []
         for d, acts in enumerate(days, 1):
             for i, act in enumerate(acts):
                 done = act.startswith("lab ") and recs.get(sc.find(act[4:]).id, {}).get("passed")
-                rows.append([f"Day {d}" if i == 0 else "", "✔" if done else "", act])
+                display = ui.t(act) if "(" in act or "<weakest domain>" in act else act
+                rows.append([ui.t("Day {0}", d) if i == 0 else "", "✔" if done else "", display])
                 styles.append("green" if done else "")
         ui.out("")
-        ui.out(ui.bold(f"Week {w}: {title}") + ui.dim(f"  ({focus})"))
+        ui.out(ui.bold(ui.t("Week {0}: {1}", w, ui.t(title))) + ui.dim(f"  ({ui.t(focus)})"))
         if ui.color:
             ui.out(ui.table(["", "", "greenray ..."], rows, styles))
         else:
             for day, mark, act in rows:
                 ui.out(f"  {day:<6} {mark:1} {act}")
-    ui.out(ui.dim("\nAdjust the pace to your week; `greenray next` always knows what is left."))
+    ui.out(ui.dim(ui.t("\nAdjust the pace to your week; `greenray next` always knows what is left.")))

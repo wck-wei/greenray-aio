@@ -1,0 +1,1369 @@
+# Original scenario prose using the sources in research/zh-localization-notes.md.
+adm-bcm-cmsh-inventory:
+  briefing: 资产台账缺少 dgx-03 的 MAC 地址、类别、软件镜像和镜像内核版本。在 BCM 头节点使用 cmsh 查询，逐行写入 /root/cmdb-dgx-03.txt。仅执行只读查询。
+  checks:
+  - 已查询 dgx-03 的资产信息
+  - 已记录 MAC 地址
+  - 已记录节点类别
+  - 已记录软件镜像
+  - 已记录镜像内核版本
+  - BCM 配置保持原状
+  edge_cases:
+  - 核对设备的 MAC 地址及镜像内核，避免用头节点本机信息代替。
+  explanation: BCM 的设备可从类别继承软件镜像。先确认设备和类别关联，再从软件镜像清单读取内核版本。
+  hints:
+  - 用 cmsh -c 进入相应模式并列出对象。
+  - 在 show 输出中核对继承项，再查看软件镜像的内核版本。
+  - 用重定向或 heredoc 写入四行。
+  objectives:
+  - 查询设备、类别及软件镜像。
+  - 将四项信息写入 /root/cmdb-dgx-03.txt。
+  - 保留 BCM 现有配置。
+  resources:
+  - 可用节点、文件及工具：bcm-head；dgx-03；/root/cmdb-dgx-03.txt。
+  title: 采集 BCM 节点资产信息
+adm-bcm-grabimage-sync:
+  briefing: dgx-01 已通过调整锁页内存限额并安装 iperf3 恢复。把修复纳入 dgx-os-6.2-h100-image，先检查试运行，再同步到 dgx-02 至 dgx-04。禁止重启，禁止将工程师的个人 SSH 私钥复制到镜像。
+  checks:
+  - 镜像包含锁页内存限额文件
+  - 镜像包含 iperf3
+  - 镜像未包含个人 SSH 私钥
+  - dgx-01 保留修复
+  - 其他三个节点已收到修复
+  - 写入前执行并检查了 grabimage 试运行
+  - 无节点重启且没有未提交的变更
+  edge_cases:
+  - 抓取镜像前排除个人凭据。
+  - 同步方向错误可能覆盖已验证的修复。
+  explanation: grabimage 把节点文件捕获到镜像，imageupdate 将镜像同步到活动节点。先审查排除列表与试运行结果，再验证源节点和目标节点的文件。
+  hints:
+  - 区分 grabimage 与 imageupdate 的同步方向。
+  - 在不带 -w 的情况下执行 grabimage，用 synclog 查看计划变更。
+  - 检查 excludelistgrab 或先从源节点移除私钥。
+  - 确认镜像内容后向其他节点推送并核对版本。
+  objectives:
+  - 将锁页内存限额及 iperf3 纳入镜像。
+  - 排除个人 SSH 私钥。
+  - 保留 dgx-01 的修复并同步至其他三个节点。
+  - 先检查捕获试运行结果。
+  resources:
+  - dgx-01 至 dgx-04；dgx-os-6.2-h100-image；/etc/security/limits.d/；/root/.ssh/。
+  title: 将节点修复同步到 BCM 软件镜像
+adm-bcm-monitoring-hot-node:
+  briefing: 制冷故障期间，{node} 空闲时的 GPU 温度达到 91 °C。配置 BCM 监控，使任一 DGX 节点 GPU 温度超过 {threshold} °C 时自动排空，降温后恢复调度。保留其他节点和 GPU 功率上限。
+  checks:
+  - 已提交 gpu_temp > {threshold} 触发器及双向动作
+  - '{node} 已由触发器排空且原因正确'
+  - 其他 DGX 节点保持空闲可用
+  - 没有手动排空节点
+  - 没有修改 GPU 功率上限
+  - 提交前已读取温度
+  edge_cases:
+  - 单独执行 drain 无法处理后续升温和恢复。
+  - 核对触发器提交状态。
+  explanation: BCM 监控触发器根据采样值改变节点状态。阈值条件成立时执行 drain，恢复时执行 undrain。通过实际温度和调度状态验证自动处理。
+  hints:
+  - 用 latestmetricdata 及 nvidia-smi 对照温度。
+  - 查看监控模式中的 measurable、action 和 trigger。
+  - 设置超过阈值时的进入动作和退出动作并提交。
+  - 从 Slurm 核对状态和排空原因。
+  objectives:
+  - 提交基于温度阈值的排空和恢复触发器。
+  - 确认 {node} 已由触发器排空。
+  - 避免手动排空或修改功率上限。
+  resources:
+  - 可用节点、文件及工具：bcm-head；{node}；gpu_temp；Slurm。
+  title: 按 GPU 温度自动排空 Slurm 节点
+adm-bcm-power-and-status:
+  briefing: 机架 PDU 维护后，BCM 将 dgx-02 标记为 DOWN，Slurm 报节点无响应。使用 BCM 的带外电源管理恢复节点，并核对网络可达性。保留集群级 BMC 设置。
+  checks:
+  - dgx-02 已上电且 BCM 显示 UP
+  - 已清除过期的节点级 BMC 密码覆盖
+  - 集群级 BMC 设置保持原状
+  - 已通过 cmsh 查看节点及电源状态
+  edge_cases:
+  - 能访问 BMC 与操作系统已上线是两个独立结果，分别验证。
+  explanation: 节点级 BMC 设置会覆盖分区级凭据。清除失效的覆盖值后，BCM 可用集中维护的凭据建立 IPMI 会话并为节点上电。
+  hints:
+  - 在 cmsh 查看节点状态并查询 BMC 电源状态。
+  - 若 IPMI 会话无法建立，核对 BMC 凭据来源。
+  - 比较 dgx-02 和 base 分区的 bmcsettings。
+  - 检查是否可清除节点级 password 覆盖并提交。
+  objectives:
+  - 通过 BCM 和 IPMI 为 dgx-02 上电并确认 UP。
+  - 确认网络可访问 dgx-02。
+  - 保留集群级 BMC 设置。
+  resources:
+  - bcm-head；dgx-02；base 分区；cmsh。
+  title: 通过 BCM 恢复节点供电
+adm-bcm-user-role:
+  briefing: 为视觉团队成员创建 LDAP 用户 maria，UID 为 2010，初始密码为实验提供的 Welcome-2026!。使用现有 mlteam 组，授予 BCM 只读权限。将 GPU 作业计入 Slurm 的 vision 账户，并以 maria 提交验证作业。
+  checks:
+  - maria 已在 BCM 存在且 UID 为 2010
+  - 已设置提供的初始密码
+  - maria 属于 mlteam
+  - maria 的 BCM 权限为只读
+  - 没有未提交的 BCM 变更
+  - Slurm 已建立 vision 关联及默认账户
+  - 已接受 maria 的作业并计入 vision
+  edge_cases:
+  - 在实验中使用指定的初始密码。
+  - 创建本地用户无法代替 BCM 的 LDAP 配置。
+  explanation: BCM 用户和 Slurm 作业记账关联分别管理。提交 BCM 用户使 LDAP 配置在集群内可用，随后用 Slurm 的关联将作业计入团队账户。
+  hints:
+  - 查看现有用户、组和配置文件。
+  - 在 cmsh 用户模式设置标识、密码和配置文件，再提交。
+  - 修改 mlteam 的成员列表并应用最小权限。
+  - 用 sacctmgr 建立 Slurm 关联，以 maria 提交并核对记账记录。
+  objectives:
+  - 提交 BCM 用户 maria 的 UID 和初始密码。
+  - 将 maria 加入 mlteam。
+  - 为 maria 指定只读 BCM 配置文件。
+  - 将 Slurm 的默认账户设为 vision 并建立关联。
+  - 以 maria 完成 vision 账户的作业。
+  resources:
+  - bcm-head；cmsh；mlteam；vision 账户。
+  title: 配置新成员的 BCM 访问和 Slurm 账户
+adm-bcm-wlm-default-queue:
+  briefing: '{user} 提交作业时报 `invalid partition specified: {queue}`。该分区曾通过手改 slurm.conf 创建。按照 CR-131 在 BCM 恢复 {queue}：涵盖全部 DGX 节点、时限 {maxtime}，设为默认，保留
+    defq 供长作业使用。'
+  checks:
+  - '{queue} 已提交，覆盖全部 DGX、时限 {maxtime} 且为默认'
+  - defq 保留且不再是默认
+  - 头节点生成的配置和控制器均包含默认分区 {queue}
+  - '{user} 的脚本已成功提交'
+  - cmd 重启后 {queue} 仍存在
+  - 已从日志确认原因
+  - 没有手工改写 slurm.conf
+  edge_cases:
+  - 先确认实例名称。
+  - 切换默认项时仍需保留旧分区。
+  explanation: CMDaemon 按 BCM 的 WLM 配置重新生成 slurm.conf。直接改文件可能短暂生效，持久修复需把队列定义写回 BCM 并提交。
+  hints:
+  - 比较运行中分区、当前 slurm.conf 及 /root/slurm.conf.cr131。
+  - 检查 cmd 日志和 BCM 事件，确定配置生成时机。
+  - 在 cmsh 的 wlm、jobqueue 模式维护队列。
+  - 重启 cmd 后再次核对队列和实际提交。
+  objectives:
+  - 在 BCM 的 WLM 中创建并提交 {queue}，设为默认。
+  - 使生成的 slurm.conf 和控制器一致，成功提交 /home/{user}/infer/run.sbatch。
+  - 验证头节点 cmd 重启后队列仍存在。
+  - 通过日志确认此前队列消失的原因。
+  resources:
+  - 可用节点、文件及工具：头节点 bcm-head；/etc/slurm/slurm.conf；/root/slurm.conf.cr131；/home/{user}/infer/run.sbatch；WLM。
+  title: 用 BCM 恢复默认 Slurm 队列
+adm-bcm-wlm-new-queue:
+  briefing: 按 CR-140 新建 short 分区，只包含 dgx-03 和 dgx-04，作业时限 4 小时。沿用默认分区 defq。该集群的 slurm.conf 由 BCM 生成，请通过 BCM 持久化配置。
+  checks:
+  - short 在 WLM 中已提交且属性正确
+  - 文件与控制器均包含 short 及 4 小时时限
+  - defq 保持为默认
+  - 已通过 sinfo 或 scontrol 查看新分区
+  - 没有手工改写 slurm.conf
+  edge_cases:
+  - 单独在控制器创建分区无法持久化。
+  - 确认 short 未被设为默认。
+  explanation: BCM 的队列对象是生成 Slurm 分区的来源。提交后，CMDaemon 将配置写入文件并重新加载控制器。
+  hints:
+  - 先看 slurm.conf 首部和 cmsh 的 WLM 实例。
+  - 检查现有队列的 nodes、maxtime 和 default 属性。
+  - 提交后核对文件和 scontrol show partition short。
+  objectives:
+  - 在 BCM 中提交非默认队列 short，配置两个指定节点及 4 小时时限。
+  - 验证 slurm.conf 与控制器配置一致。
+  - 保留默认分区 defq。
+  - 通过 BCM 配置生成 slurm.conf。
+  resources:
+  - 可用节点、文件及工具：bcm-head；/etc/slurm/slurm.conf；dgx-03、dgx-04。
+  title: 通过 BCM 创建短作业队列
+adm-dcgm-health-policy:
+  briefing: dgx-04 重新置备后需要恢复主动监控。将 8 块 GPU 加入 prod-gpus，对所有子系统启用健康检查。对双位 ECC 错误、Xid 错误、85 °C 或 650 W 配置仅通知策略，并注册监听器。用 `dcgmi test --inject --gpuid
+    3 -f 311 -v 1` 向 DCGM 缓存注入模拟双位 ECC 错误，验证健康检查和监听记录。
+  checks:
+  - dgx-04 的 nvidia-dcgm 已运行且开机启动
+  - prod-gpus 恰好包含 GPU 0 至 7
+  - 所有健康检查子系统已开启
+  - 告警条件及仅通知动作正确
+  - 已注册组监听器
+  - 已记录 GPU 3 的双位 ECC 告警
+  - 最新健康检查报告 GPU 3 显存故障
+  edge_cases:
+  - 前置监听才能捕获后续策略事件。
+  - 不要配置自动 GPU 重置。
+  explanation: DCGM 的健康检查和策略通知是独立通道。先在正确的组启用监测，配置仅通知的条件并注册监听，再注入实验错误以验证两处结果。
+  hints:
+  - 先检查 dgx-04 的 DCGM 主机引擎。
+  - 创建组后记下组 ID，用于健康检查和策略。
+  - 设置策略时分别核对条件、动作和验证参数。
+  - 注入后运行组健康检查并读取监听记录。
+  objectives:
+  - 运行 nvidia-dcgm 并启用开机启动。
+  - 在 prod-gpus 纳入 GPU 0 至 7，监控全部子系统。
+  - 配置仅通知策略并注册监听。
+  - 在健康检查及策略记录中确认 GPU 3 的双位 ECC 错误。
+  resources:
+  - dgx-04；dcgmi；prod-gpus；实验 GPU 3。
+  title: 配置 DCGM 健康检查和告警策略
+adm-k8s-mig-mixed-strategy:
+  briefing: 将 dgx-04 的 8 块 H100 各划分为七个 1g.10gb 实例。通过 GPU Operator 的 MIG 管理器持久化配置。保留 dgx-01 至 dgx-03 的完整 GPU。使申请 nvidia.com/mig-1g.10gb 的测试 Pod
+    运行。
+  checks:
+  - Helm 发行版使用 mixed 策略
+  - ClusterPolicy 使用 mixed 策略
+  - dgx-04 的 all-1g.10gb 配置已成功
+  - dgx-04 每块 GPU 有七套 GPU 和计算实例
+  - 其他三个节点保持完整 GPU
+  - 已公布 56 个目标 MIG 资源
+  - mig-inference 使用目标切片在 dgx-04 运行
+  edge_cases:
+  - 不要用手工 nvidia-smi 更改替代节点配置。
+  - GPU 资源公布可能晚于节点标签更新。
+  explanation: mixed 策略按配置规格公布资源，MIG 管理器根据节点标签配置实例。使用声明式设置可在重启后恢复布局。
+  hints:
+  - 比较 Pod 事件和节点当前公布的资源名。
+  - 核对 single 与 mixed 策略公布的资源名。
+  - 调整 nvidia.com/mig.config 标签。
+  - 等待 nvidia.com/mig.config.state 为 success 后验证资源与 Pod。
+  objectives:
+  - 在 Helm 发行版和 ClusterPolicy 中使用 mig.strategy=mixed。
+  - 配置 dgx-04 的 MIG 标签并等待成功。
+  - 为每块 GPU 建立七个含计算实例的 GPU 实例。
+  - 确认节点公布 56 个 nvidia.com/mig-1g.10gb。
+  - 使 mig-inference 在 dgx-04 用切片运行。
+  resources:
+  - gpu-operator 命名空间及发行版；dgx-04；/root/mig-inference.yaml。
+  title: 在 Kubernetes 公布多种 MIG 配置规格
+adm-k8s-time-slicing:
+  briefing: 在 dgx-04 将每块 H100 共享为四份，使节点公布 32 个 nvidia.com/gpu。其他三个训练节点保留独占模式。持久化 GPU Operator 的 Helm 配置，使 inference 命名空间中 24 个 embedder 副本运行。
+  checks:
+  - ConfigMap 已定义四份 GPU 时间切片
+  - Helm 引用现有 ConfigMap
+  - ClusterPolicy 引用同一设备插件配置
+  - dgx-04 已公布 32 个 nvidia.com/gpu
+  - GFD 已公布四份共享和 time-slicing 标签
+  - 其他三个节点仍以独占模式各公布 8 块 GPU
+  - 24 个副本均在 dgx-04 运行
+  - 已检查 Pod 无法调度的原因
+  edge_cases:
+  - 时间切片不提供 MIG 式显存隔离。
+  - 不要将共享配置设为全局默认。
+  explanation: 设备插件按配置公布共享副本，GPU Feature Discovery 为共享节点提供对应标签。将配置仅分配给推理节点，既符合调度约束，也能保留训练节点独占模式。
+  hints:
+  - 先检查 Pending Pod 的选择器及节点标签。
+  - 将 sharing.timeSlicing 资源配置写入 ConfigMap。
+  - 配置 devicePlugin.config.name 并为目标节点选择配置。
+  - 检查共享产品标签、可分配数量和副本状态。
+  objectives:
+  - 在 gpu-operator 的 ConfigMap 定义四份时间切片资源。
+  - 在 Helm 和 ClusterPolicy 引用该配置。
+  - 仅在 dgx-04 公布 32 个 GPU 资源和四份共享标签。
+  - 使全部 24 个副本在 dgx-04 运行。
+  resources:
+  - dgx-04；gpu-operator 发行版；inference/embedder。
+  title: 为推理节点配置 GPU 时间切片
+adm-mig-h100-1g:
+  briefing: 推理团队需要在 dgx-02 的 GPU 0 上运行七个隔离实例。创建七个 1g.10gb GPU 实例及各自的计算实例。GPU 1 至 7 保持完整 GPU 模式。GPU 0 上仍有先前的笔记本进程。
+  checks:
+  - GPU 0 已启用 MIG
+  - GPU 1 至 7 保持完整模式
+  - 已创建七个 1g.10gb GPU 实例
+  - 每个 GPU 实例都有计算实例
+  edge_cases:
+  - 设备有活跃进程时先释放占用。
+  - GPU 实例存在不代表 CUDA 已能使用，还需计算实例。
+  explanation: MIG 需要先启用模式，再创建 GPU 实例和计算实例。明确指定设备可保持其他 GPU 为训练提供完整资源。
+  hints:
+  - 先检查 GPU 0 是否有进程占用。
+  - 用 -i 0 限定目标设备。
+  - 用 nvidia-smi mig -lgip 查询配置规格及 ID。
+  - 创建 GPU 实例时可同时建立默认计算实例。
+  objectives:
+  - 仅在 GPU 0 启用 MIG。
+  - 创建七个 1g.10gb GPU 实例。
+  - 为每个 GPU 实例创建计算实例。
+  resources:
+  - 可用节点、文件及工具：dgx-02；GPU 0；nvidia-smi。
+  title: 划分 H100 的多实例 GPU
+adm-runai-project-quota:
+  briefing: research 部门管理 16 块 GPU。为 nlp 配置 6 块保证配额且允许超额，为 vision 配置 10 块且禁止超额。alice@corp.ai 仅访问 nlp，bob@corp.ai 仅访问 vision，carol@corp.ai 在两项目担任
+    Research manager。用 vision-smoke 验证保证配额，保留 sandbox 的扫描作业。
+  checks:
+  - nlp 具备 6 块保证配额且可超额
+  - vision 具备 10 块保证配额且不可超额
+  - 已创建两个项目命名空间
+  - alice 和 bob 的研究员权限限定在各自项目
+  - carol 仅在两个目标项目担任 Research manager
+  - vision-smoke 已在 vision 运行并使用 8 块 GPU
+  - 四个 sandbox 作业均保留
+  edge_cases:
+  - 抢占与删除作业不同。
+  - 限制角色的作用域，避免授予跨项目的无关访问。
+  explanation: 保证配额使项目在资源竞争时可收回空闲时被可抢占作业占用的 GPU。项目角色限定管理范围。用实际调度与权限列表验证配置。
+  hints:
+  - 先查看项目、部门及现有 GPU 使用。
+  - 为项目设定部门、保证配额及超额策略。
+  - 通过访问规则为用户绑定项目角色。
+  - 提交验证作业，核对抢占及项目状态。
+  objectives:
+  - 在 research 创建 nlp 和 vision 项目并配置配额。
+  - 确认对应命名空间存在。
+  - 按项目设置研究员和管理者权限。
+  - 在 vision 运行 8 GPU 的 vision-smoke，保留可抢占的 sandbox 作业。
+  resources:
+  - Run:ai 的 research 部门；nlp、vision、sandbox 项目；dgx-03、dgx-04。
+  title: 配置 Run:ai 项目和 GPU 保证配额
+adm-slurm-fairshare-accounts:
+  briefing: 建立 research 父账户，下设 nlp（60 份）和 vision（40 份）。alice、bob 归 nlp，carol、dave 归 vision。移除 eve 的 Slurm 关联并保留 Linux 登录。启用关联强制检查，验证 bob 不指定 -A
+    时计入 nlp。
+  checks:
+  - 账户树及 60/40 份额正确
+  - alice、bob 仅关联 nlp 且默认 nlp
+  - carol、dave 仅关联 vision 且默认 vision
+  - eve 已无 Slurm 关联
+  - 控制器启用关联检查
+  - slurm.conf 已持久化关联检查
+  - bob 未指定账户的作业已计入 nlp
+  - 已用 sshare 查看公平共享树
+  edge_cases:
+  - 份额不等于硬性 GPU 配额。
+  - 保留 eve 的操作系统账户。
+  explanation: 公平共享份额在同一父账户下相互比较。用户关联和默认账户分别设定。启用关联检查后，Slurm 按有效关联接受并记账。
+  hints:
+  - 查看 sacctmgr 的关联树及 sshare。
+  - 用父账户及 fairshare 设置相对份额。
+  - 添加团队关联后单独配置默认账户，清理旧关联。
+  - 检查 AccountingStorageEnforce 并验证无有效关联无法提交。
+  objectives:
+  - 创建账户树并设置份额。
+  - 为四名成员配置唯一关联和默认团队账户。
+  - 移除 eve 的 Slurm 关联。
+  - 持久化并启用关联检查。
+  - 验证 bob 的作业默认计入 nlp。
+  resources:
+  - 可用节点、文件及工具：bcm-head；sacctmgr；sshare；research、nlp、vision。
+  title: 配置 Slurm 公平共享账户
+adm-slurm-partition-qos:
+  briefing: 创建 interactive 分区，节点为 dgx-03、dgx-04，最长 4 小时。通过同名 QoS 限制单用户同时占用最多 8 块 GPU。保留 defq，并用申请 16 块 GPU 的作业验证限额生效且配置可持久化。
+  checks:
+  - interactive QoS 限制每用户 8 块 GPU
+  - 分区包含 dgx-03、dgx-04 并关联 QoS
+  - 分区时限为 4 小时
+  - 分区配置已持久化
+  - 运行中的控制器执行限额
+  - 16 GPU 作业等待原因是 QOSMaxGRESPerUser
+  - defq 保持 UP、默认且包含四个节点
+  edge_cases:
+  - 仅创建 QoS 对象不能执行限制。
+  - 运行时 scontrol 变更不能替代持久配置。
+  explanation: QoS 对象记录在作业记账数据库中。分区配置需显式绑定它，控制器还需启用限额执行。用提交后调度器给出的原因验证限额。
+  hints:
+  - 在 sacctmgr 查看并设置 QoS 的 MaxTRESPerUser。
+  - 在 PartitionName 行绑定 QoS。
+  - 检查运行中的 AccountingStorageEnforce 是否包含 limits。
+  - 持久化配置并使控制器加载，再检查测试作业等待原因。
+  objectives:
+  - 创建 GPU 上限为每用户 8 块的 interactive QoS。
+  - 定义 4 小时的 interactive 分区并关联 QoS。
+  - 使 Slurm 实际执行限额。
+  - 验证 16 GPU 作业受限排队。
+  - 保留默认分区 defq。
+  resources:
+  - bcm-head 的 /etc/slurm/slurm.conf；sacctmgr；interactive 和 defq。
+  title: 为交互式 Slurm 分区设置 GPU 上限
+adm-slurm-partition-time-limit:
+  briefing: 按变更单 CR-118 将 defq 单个作业的最长运行时间从 INFINITE 改为 2 天。直接修改头节点的 Slurm 配置并重新加载，保留 alice 的作业 2301。
+  checks:
+  - defq 已持久化两天时限
+  - 运行中的控制器已加载新时限
+  - 作业 2301 保持运行
+  - 已查看 defq 的实际配置
+  edge_cases:
+  - 如果配置由 BCM 生成，应在 WLM 中管理分区，避免手动变更被覆盖。
+  explanation: 修改文件后应请求控制器重新加载，这样可持久化变更并保护运行中的作业。
+  hints:
+  - 对照头节点 slurm.conf 和 scontrol show partition defq。
+  - 时限采用天-时:分:秒格式。
+  - 用 scontrol 重新加载配置后核对运行值。
+  objectives:
+  - 在 defq 的 PartitionName 定义写入 MaxTime=2-00:00:00。
+  - 使 slurmctld 加载新值。
+  - 保持作业 2301 运行。
+  resources:
+  - bcm-head 的 /etc/slurm/slurm.conf；defq 分区；作业 2301。
+  title: 限制 defq 分区的作业时长
+ins-bcm-add-node-category:
+  briefing: BCM 已发现新上架的 dgx-04，并将其加入 default 类别。节点从 default-image 启动，缺少 NVIDIA 驱动程序，且未在 Slurm 中注册。将该节点纳入现有 DGX H100 集群。保留其他节点及 default 类别配置。
+  checks:
+  - dgx-04 的 dgx-h100 类别变更已提交
+  - dgx-04 已使用 DGX OS 镜像重新置备
+  - 驱动程序、slurmd 和 Slurm 节点注册正常
+  - default 类别及其他节点保持原状
+  - 已查询 dgx-04 或目标类别的清单
+  edge_cases:
+  - 仅提交类别变更不会替换运行中的文件。
+  - 避免在 default 类别上修改公共配置。
+  explanation: BCM 将软件镜像和角色定义在类别上。提交类别变更后，节点重新置备时才会使用新软件镜像。slurmclient 角色让 CMDaemon 启动 slurmd，并将节点注册到工作负载管理器。
+  hints:
+  - 在 cmsh 中查看新节点及相邻节点的类别。
+  - 检查目标类别提供的软件镜像和角色。
+  - 看到 cmsh 提示符中的 * 时，检查是否仍有待提交的变更。
+  - 类别变更生效后，需重新置备节点才能使用新镜像。
+  objectives:
+  - 将 dgx-04 调整到 dgx-h100 类别并提交。
+  - 用 dgx-os-6.2-h100-image 重新置备 dgx-04。
+  - 确认 NVIDIA 驱动程序和 Slurm 客户端可用。
+  - 保留 default 类别及其他 DGX 节点的配置。
+  resources:
+  - BCM 头节点 bcm-head；新增节点 dgx-04；同类节点 dgx-01 至 dgx-03；管理工具 cmsh。
+  title: 将新增 DGX 节点加入 BCM 集群
+ins-bcm-overlay-new-category:
+  briefing: 为测试内核参数，dgx-04 已迁至 dgx-h100-b 并重启。nvidia-smi 正常，但 sinfo 已不列出该节点，四节点作业无法调度。恢复 Slurm 注册，保留 dgx-h100-b 类别及其他节点配置。
+  checks:
+  - dgx-04 已在 Slurm 注册为 IDLE，GRES 正确
+  - slurm-client 和 slurm-client-gpu 已涵盖新类别并提交
+  - bcm-head 的 slurm.conf 已记录节点和 GRES
+  - dgx-04 保留在 dgx-h100-b
+  - 其他节点及 dgx-h100 类别保持原状
+  - 修改前已查看叠加配置或节点角色
+  edge_cases:
+  - 只恢复一个叠加可能登记节点但遗漏 GPU。
+  - 直接编辑生成的 slurm.conf 不能持久修复角色配置。
+  explanation: 节点迁出原类别后失去两个客户端配置叠加，BCM 重新生成的 slurm.conf 因而不含该节点。扩展两个叠加配置的适用范围，分别恢复客户端角色和 GRES 配置。
+  hints:
+  - 检查头节点 slurm.conf 的 NodeName 条目及 slurmctld 日志。
+  - 用 cmsh 检查提供 slurmclient 的配置叠加及其类别范围。
+  - 让两项客户端配置叠加均覆盖新类别，并核对提供 GPU 设置的优先级。
+  - 重新查看 sinfo 和 scontrol show node 的 Gres 字段。
+  objectives:
+  - 使 dgx-04 在 Slurm 中处于 IDLE 并公布 gpu:h100:8。
+  - 提交涵盖 dgx-h100-b 的 slurmclient 配置叠加。
+  - 使头节点 slurm.conf 持久包含 dgx-04 及其 GPU。
+  - 保留其他节点和 dgx-h100 类别。
+  resources:
+  - 可用节点、文件及工具：bcm-head；dgx-04；dgx-h100-b；/etc/slurm/slurm.conf。
+  title: 恢复迁移类别后的 Slurm 节点注册
+ins-bcm-softwareimage-update:
+  briefing: DGX 节点的 NVIDIA Container Toolkit 需从 1.14.6 更新到 1.16.2-1。训练作业仍在运行，禁止重启。保留 dgx-os-6.2-h100-image 作为回退镜像，在新镜像 dgx-os-6.2-h100-ctk1162
+    中更新软件包，并在写入节点前检查各节点的试运行结果。
+  checks:
+  - 新镜像包含 nvidia-container-toolkit 1.16.2-1
+  - 原镜像仍包含 1.14.6-1
+  - dgx-h100 类别已提交新镜像配置
+  - 所有 DGX 节点均已更新至 1.16.2-1
+  - 没有重启或重新上电 DGX 节点
+  - 每个节点均在写入前对新镜像执行了试运行
+  edge_cases:
+  - 清除节点覆盖可恢复类别继承。
+  - 写入前逐个核对 synclog。
+  explanation: 先克隆镜像以保留回退点，再在镜像内更新包。类别切换不立即改动运行中节点。要同步用户空间工具包，先试运行再用 imageupdate -w 写入。节点级 softwareimage 优先于类别值。
+  hints:
+  - 用 cmsh 核对软件镜像和类别映射。
+  - 克隆并提交镜像后，再在新镜像的 chroot 环境中更新软件包。
+  - 在设备模式执行不带 -w 的 imageupdate，用 synclog 检查试运行。
+  - 比较 dgx-02 与其他节点的软件镜像设置，检查节点级覆盖。
+  - 清除覆盖后重新核对试运行，再执行实际写入。
+  objectives:
+  - 在新软件镜像安装 1.16.2-1。
+  - 保持原镜像可用于回退。
+  - 将 dgx-h100 类别关联到新镜像。
+  - 让四个 DGX 节点在不重启的情况下运行新版本。
+  resources:
+  - bcm-head 的 /cm/images；dgx-h100 类别；dgx-01 至 dgx-04。
+  title: 升级 BCM 软件镜像中的容器工具包
+ins-container-toolkit-docker:
+  briefing: 'dgx-03 更换主板后安装了 Ubuntu 22.04、NVIDIA 550 驱动程序和 Docker CE。宿主机可识别 8 块 GPU，但使用 `--gpus all` 启动容器时报 `could not select device driver ""
+    with capabilities: [[gpu]]`。恢复容器的 GPU 访问。团队的 Compose 配置要求 `runtime: nvidia` 可用。'
+  checks:
+  - dgx-03 已安装 nvidia-container-toolkit
+  - daemon.json 已注册 nvidia 运行时
+  - Docker 服务已加载运行时及 GPU 设备驱动程序
+  - 容器内的 nvidia-smi 已识别 8 块 GPU
+  edge_cases:
+  - 安装软件包后仍需配置并重启 Docker。
+  - 仅在所有容器都应默认使用 nvidia 运行时时设置 --set-as-default。
+  explanation: GPU 容器依赖宿主机驱动程序、NVIDIA Container Toolkit 和容器运行时配置。安装工具包后，用 nvidia-ctk 写入 Docker 配置并重启服务。Docker 启动时检测工具包钩子，注册处理 --gpus 的设备驱动程序。
+  hints:
+  - 先确认 dgx-03 是否已安装 nvidia-container-toolkit。
+  - 软件源已添加，先刷新 APT 索引再安装软件包。
+  - 用 nvidia-ctk 配置 Docker，重启 docker 服务使配置生效。
+  - 在 docker info 中核对运行时，再用 CUDA 镜像执行 nvidia-smi。
+  objectives:
+  - 在 dgx-03 安装 NVIDIA Container Toolkit。
+  - 在 /etc/docker/daemon.json 注册 nvidia 运行时，使 Docker 服务加载配置。
+  - 在可访问 GPU 的容器内运行 nvidia-smi，确认识别全部 8 块 GPU。
+  resources:
+  - 节点 dgx-03；软件源 /etc/apt/sources.list.d/nvidia-container-toolkit.list；测试镜像 nvcr.io/nvidia/cuda:12.4.1-base-ubuntu22.04。
+  title: 使 Docker 容器访问 GPU
+ins-dpu-doca-service:
+  briefing: dgx-01 上的 BlueField-3 已返修，当前无法通过 SSH 访问 dpu-01。恢复 DPU 模式并安装 DOCA 2.7.0 BFB。使宿主机的 rshim 服务持续可用，再在 DPU 上以独立 kubelet 运行 DOCA Telemetry
+    Service。
+  checks:
+  - 已用 mlxconfig 查询 DPU 固件配置
+  - BlueField-3 已在 DPU 模式运行
+  - dgx-01 上 rshim 已运行且开机启动
+  - 已安装 DOCA 2.7.0 BFB，dpu-01 已启动
+  - DTS 清单已写入 dpu-01 的静态 Pod 目录且 kubelet 已运行
+  - 已通过 crictl ps 验证 DTS 容器运行
+  edge_cases:
+  - 真实硬件可能需要冷启动才能应用模式变更。
+  - 集群 kubectl 无法查看独立 kubelet 的容器，使用 crictl。
+  explanation: NIC 模式下 Arm 侧不运行操作系统。切换 DPU 模式并让固件配置生效后，使用 rshim 通道安装 BFB。DPU 上独立运行的 kubelet 从静态清单启动 DTS。
+  hints:
+  - 用 systemctl 检查 rshim，并用 mst 和 mlxconfig 检查固件参数。
+  - 用 mlxconfig -e q 对照 Current 和 Next Boot。
+  - 修改 INTERNAL_CPU_* 参数后需要重启才能生效；之后检查 /dev/rshim0。
+  - 用 bfb-install 安装 BFB，将 DTS 清单放到 DPU 的 /etc/kubelet.d/，并用 crictl 验证。
+  objectives:
+  - 将 BlueField-3 切换到 DPU 模式，由 Arm 核心控制嵌入式交换机。
+  - 在 dgx-01 启动 rshim 并设置开机启动。
+  - 安装 DOCA 2.7.0 BFB 并确认 dpu-01 可访问。
+  - 以静态 Pod 部署 DTS 并验证容器处于 Running。
+  resources:
+  - dgx-01 的 /root/bfb/bf-bundle-2.7.0-33_24.04_ubuntu-22.04_prod.bfb 和 /root/doca/doca_telemetry.yaml；dpu-01；/dev/mst/mt41692_pciconf0。
+  title: 置备 BlueField-3 并部署 DOCA 遥测服务
+ins-gpu-operator-preinstalled-driver:
+  briefing: BCM 管理的 Kubernetes 集群无法调度 GPU 工作负载。此前从 /root/gpu-operator-values.yaml 安装过 GPU Operator，所有节点均未公布 nvidia.com/gpu。DGX OS 已加载 550.90.07
+    驱动程序。请在 bcm-head 使用 root 修复部署，保留宿主机驱动程序，确保 gpu-operator 命名空间中只有一个健康的发行版。
+  checks:
+  - 已配置 https://helm.ngc.nvidia.com/nvidia
+  - 单一发行版已部署，driver.enabled=false
+  - ClusterPolicy 不管理驱动程序
+  - 无遗留 nvidia-driver-daemonset Pod
+  - 四个节点的设备插件均为 Running
+  - 每个节点有 8 个可分配 nvidia.com/gpu
+  - ClusterPolicy 就绪
+  - 已读取驱动程序 Pod 的日志或事件
+  edge_cases:
+  - 不要卸载 DGX OS 的驱动程序。
+  - Docker 的运行时配置不会替代 kubelet 使用的 containerd 配置。
+  explanation: 容器化驱动程序尝试卸载宿主机正在使用的内核模块。保留 DGX OS 驱动程序并设置 driver.enabled=false 后，验证组件可继续执行，设备插件可注册 GPU。容器工具包仍用于配置 containerd。
+  hints:
+  - 查看 gpu-operator 命名空间的 Pod，区分反复崩溃和等待初始化的组件。
+  - 检查驱动程序 DaemonSet 日志，确认正在使用的内核模块。
+  - 比较 Helm 实际值和原 values 文件，检查 driver.enabled。
+  - 添加 NVIDIA Chart 仓库后更新发行版，并核对预装驱动程序配置。
+  objectives:
+  - 配置 NVIDIA NGC Helm 仓库。
+  - 保留一个 GPU Operator 发行版，关闭容器化驱动程序部署。
+  - 清理遗留的 nvidia-driver-daemonset Pod。
+  - 在四个 DGX 节点运行设备插件，各公布 8 个可分配 GPU。
+  - 确认 ClusterPolicy 就绪。
+  resources:
+  - bcm-head；/root/gpu-operator-values.yaml；gpu-operator 命名空间；dgx-01 至 dgx-04。
+  title: 使用预装驱动程序部署 GPU Operator
+ins-network-operator-rdma:
+  briefing: 多节点训练需要 DGX 节点上的 ConnectX-7 InfiniBand HCA。rdma-test Pod 申请 8 块 GPU 和 1 个 rdma/rdma_shared_device_a，当前处于 Pending。集群已通过 GPU Operator
+    运行 NFD，DGX OS 已提供 DOCA/MLNX_OFED。安装 NVIDIA Network Operator，并使测试 Pod 运行。
+  checks:
+  - network-operator 24.4.1 已部署到目标命名空间
+  - 仅有一个 NFD 主组件
+  - 没有容器化 MOFED 驱动程序 Pod
+  - NicClusterPolicy 已启用 RDMA 共享设备插件并就绪
+  - 四个 DGX 节点的 RDMA 插件均为 Running
+  - 节点已公布 rdma/rdma_shared_device_a
+  - rdma-test 已取得所请求的 8 块 GPU 和 RDMA 设备
+  edge_cases:
+  - 重复部署 NFD 会争用节点标签。
+  - 缺少 NicClusterPolicy 时，仅安装控制器不会提供 RDMA 资源。
+  explanation: Network Operator 根据 NicClusterPolicy 部署网络组件。复用现有 NFD 和宿主机 OFED 驱动程序，只部署所需的 RDMA 共享设备插件。插件注册扩展资源并将 HCA 设备提供给请求它的 Pod。
+  hints:
+  - 在 Pod 的事件中确认缺失资源，并列出已有 NFD Pod。
+  - 在 Chart 默认值中检查 nfd.enabled、deployCR 和 ofedDriver.deploy。
+  - 禁用 Network Operator 自带的 NFD，保留现有部署。
+  - 确保 NicClusterPolicy 启用 rdmaSharedDevicePlugin，并继续使用宿主机的 OFED 驱动程序。
+  objectives:
+  - 在 nvidia-network-operator 命名空间部署 network-operator 24.4.1。
+  - 集群仅保留由 GPU Operator 提供的一套 NFD。
+  - 沿用宿主机驱动程序。
+  - 由 NicClusterPolicy 部署 RDMA 共享设备插件。
+  - 确认节点公布 RDMA 资源且 rdma-test 运行。
+  resources:
+  - bcm-head 上已配置 nvidia Helm 仓库；/root/rdma-test.yaml；Chart nvidia/network-operator。
+  title: 部署 NVIDIA Network Operator 以提供 RDMA 资源
+ins-ngc-registry-auth:
+  briefing: 将团队私有镜像用于 NGC CLI、dgx-01 上的 Docker 和 Kubernetes。API 密钥存放在 bcm-head 的 /root/ngc-api-key.txt。llm 命名空间的 nemo-finetune Pod 已引用 ngc-secret。保留现有
+    Pod 规范。
+  checks:
+  - NGC CLI 已配置密钥、组织和团队
+  - bcm-head 已写入 /root/.ngc/config
+  - dgx-01 已拉取私有镜像
+  - llm/ngc-secret 的类型和镜像仓库凭据正确
+  - llm/nemo-finetune 已从指定私有镜像启动
+  - 已检查 Pod 拉取镜像失败的原因
+  edge_cases:
+  - 为 $oauthtoken 加单引号，避免 shell 展开。
+  - 确保 Secret 与 Pod 同处 llm 命名空间。
+  explanation: 各客户端分别保存凭据。Docker 登录只写入本机配置。kubelet 使用同一命名空间内的 imagePullSecrets 拉取镜像。此处 Pod 已引用 ngc-secret，创建该 Secret 即可在下次重试时成功。
+  hints:
+  - 从 Pod 事件判断是缺少 Secret 还是镜像仓库拒绝访问。
+  - nvcr.io 的用户名是字面量 '$oauthtoken'，密码为 API 密钥。
+  - ngc config set 可通过 heredoc 提供交互输入。
+  - 检查 Pod 引用的 Secret 名称和命名空间，Docker 登录信息只对本机 Docker 生效。
+  objectives:
+  - 在 bcm-head 为 b7z2ajrtgcn5 组织和 llm-team 团队配置 NGC CLI。
+  - 在 dgx-01 上拉取私有镜像。
+  - 在 llm 命名空间为 nvcr.io 创建 kubernetes.io/dockerconfigjson 类型的 ngc-secret。
+  - 确认 llm/nemo-finetune 进入 Running。
+  resources:
+  - bcm-head 的 /root/ngc-api-key.txt；dgx-01；nvcr.io/b7z2ajrtgcn5/llm-team/nemo-finetune:24.05；llm 命名空间。
+  title: 为私有 NGC 镜像配置拉取权限
+ins-slurm-gres-config:
+  briefing: 四个 DGX 节点已加入 defq，CPU 作业正常，但 Slurm 拒绝 GPU 作业。一个计算节点误用了面向 4 块 GPU 的 gres.conf。使全部 32 块 GPU 可调度，并在受影响节点验证 8 块 GPU 的作业。
+  checks:
+  - 运行中的 slurmctld 为各节点公布 gpu:h100:8
+  - 头节点 slurm.conf 持久化 GRES 配置
+  - dgx-03 的 slurmd 报告 8 块 GPU
+  - 无 DGX 节点处于 DRAIN、INVAL 或 DOWN
+  - dgx-03 已完成 8 块 GPU 的作业
+  - 已查看节点的 GRES 和状态
+  edge_cases:
+  - GresTypes=gpu 只定义类型。
+  - 修复配置后须确认节点退出排空状态。
+  explanation: Slurm 控制端的资源声明和计算节点实际设备必须一致。持久化 slurm.conf 和 gres.conf，重新加载相应服务，再恢复节点并提交实际作业验证。
+  hints:
+  - 先查看 sinfo 的节点、GRES 和状态，或读取 scontrol show node。
+  - 若 Gres=(null)，对照头节点 slurm.conf 中的 NodeName 定义。
+  - 重新加载控制端配置后，用 sinfo -R 找出实际 GRES 数量不足的节点。
+  - 检查受影响节点的 /etc/slurm/gres.conf，修改后重新加载 slurmd 并恢复节点。
+  objectives:
+  - 使 slurmctld 对每个节点公布 gpu:h100:8。
+  - 使各节点的 slurmd 报告 8 块 GPU。
+  - 将所有 DGX 节点恢复到可用状态。
+  - 在受影响节点完成 8 块 GPU 的 srun 作业。
+  resources:
+  - bcm-head 的 /etc/slurm/slurm.conf；各 DGX 节点的 /etc/slurm/gres.conf；defq 分区。
+  title: 恢复 Slurm 的 GPU 资源调度
+ins-storage-shared-mounts:
+  briefing: DGX 节点上的作业无法读取用户主目录和共享软件。核对头节点 NFS 导出及 BCM 的 dgx-h100 类别配置。持久化挂载，并以 alice 提交 /home/alice/llm/train.sbatch，验证两个共享目录都可读。
+  checks:
+  - 已检查计算节点挂载和头节点 NFS 导出
+  - dgx-h100 类别已持久配置 /home 挂载
+  - /cm/shared 指向正确导出路径
+  - 没有未提交的 BCM 变更
+  - 各 DGX 节点均已挂载两个共享目录
+  - alice 的 llm-ft 作业已完成
+  edge_cases:
+  - 手动修改节点的 /etc/fstab 可能在重新置备时被覆盖。
+  - master:/cm/shared 的路径必须与服务端导出一致。
+  explanation: BCM 从类别的 fsmounts 生成 /etc/fstab 中相应条目并挂载。修正类别配置后，新置备节点也会继承正确的挂载。用应用读取结果确认端到端可用。
+  hints:
+  - 检查计算节点的 findmnt 输出。
+  - 用 showmount -e master 核对导出路径。
+  - 比较 BCM 类别的 fsmounts 配置。
+  - 提交类别配置后，验证实际挂载和作业输出。
+  objectives:
+  - 在 dgx-h100 类别持久化 /home 和 /cm/shared 挂载。
+  - 确认 DGX 节点已挂载正确的 NFS 导出。
+  - 以 alice 运行读取两个共享目录的作业。
+  resources:
+  - NFS 服务端 master；bcm-head；dgx-h100 类别；alice 的工作目录 /home/alice/llm。
+  title: 恢复计算节点的共享存储挂载
+tsh-dcgm-diag-failure:
+  briefing: 涉及 dgx-03 的多节点作业反复发生 NCCL 超时和不可纠正 ECC 错误。用 DCGM 定位故障设备，限制新作业，同时保留运行中的作业 4410。提交包含支持包的硬件工单。
+  checks:
+  - 已启用显存和 NVLink 健康检查
+  - 已运行检查并看到结果
+  - 至少 2 级诊断已识别 GPU 2 和 5
+  - dgx-03 已排空且未设为 DOWN
+  - 排空原因准确记录故障
+  - 作业 4410 未被终止
+  - 已创建硬件工单且有关联支持包
+  edge_cases:
+  - 节点有重要作业运行时避免直接 DOWN。
+  - 诊断等级应与故障验证要求一致。
+  explanation: DCGM 健康检查提供子系统状态，进一步诊断可定位故障 GPU。保留诊断记录、排空原因和支持包，便于硬件团队接手。
+  hints:
+  - 检查 DCGM 组是否包含受影响 GPU。
+  - 启用健康检查并读取显存和 NVLink 结果。
+  - 运行适当等级的诊断，核对故障 GPU。
+  - 保留作业 4410，排空节点并提交支持材料。
+  objectives:
+  - 在 dgx-03 至少启用并检查显存和 NVLink 监测。
+  - 用至少 2 级诊断定位故障 GPU。
+  - 排空 dgx-03 并记录故障原因。
+  - 采集支持包并创建工单。
+  resources:
+  - dgx-03；作业 4410；dcgmi；hwticket。
+  title: 诊断 DGX 的 GPU 健康故障
+tsh-device-plugin-crashloop:
+  briefing: dgx-03 和 dgx-04 重新置备后，宿主机 nvidia-smi 正常，但 nccl-test 一直 Pending。集群在 kube-system 使用独立的 NVIDIA 设备插件 DaemonSet。修复两个节点的容器运行时，沿用现有设备插件。
+  checks:
+  - 四个 DGX 的设备插件均为 Running
+  - 两个目标节点各公布 8 块可分配 GPU
+  - containerd 持久配置默认 nvidia 运行时
+  - 运行中的 containerd 已加载对应配置
+  - nccl-test 在 dgx-03 运行并申请 8 块 GPU
+  - 已读取崩溃设备插件日志
+  edge_cases:
+  - 此集群使用独立设备插件，保留当前架构。
+  - 配置写入后需确认服务实际加载。
+  explanation: 宿主机驱动程序可用时，容器仍依赖运行时暴露 GPU 设备。恢复 containerd 的默认运行时，使设备插件启动并注册 GPU。
+  hints:
+  - 检查设备插件容器日志。
+  - 对照正常节点和故障节点的 containerd 配置。
+  - 配置默认 NVIDIA 运行时并重载服务。
+  - 从节点资源和 Pod 状态验证。
+  objectives:
+  - 四个节点的设备插件 Pod 均为 Running。
+  - dgx-03 和 dgx-04 各公布 8 个可分配 GPU。
+  - 两个节点的 containerd 默认使用 nvidia 运行时。
+  - nccl-test 在 dgx-03 运行。
+  resources:
+  - 可用节点、文件及工具：dgx-03、dgx-04；kube-system；nccl-test；containerd。
+  title: 恢复 NVIDIA 设备插件
+tsh-docker-gpu-runtime:
+  briefing: dgx-02 上的 Docker 在修改 /etc/docker/daemon.json 后无法启动。恢复 infer 项目的两项服务。triton-a 仅能访问 GPU 0、1，triton-b 仅能访问 GPU 2、3。保留现有日志轮转和镜像仓库镜像源设置。调用
+    Compose 时使用 -f /opt/infer/compose.yaml。
+  checks:
+  - dgx-02 的 Docker 服务已运行
+  - daemon.json 有效并保留日志驱动程序、轮转参数及镜像源
+  - infer-triton-a-1 仅访问 GPU 0、1
+  - infer-triton-b-1 仅访问 GPU 2、3
+  - 已读取 Docker 服务报错
+  edge_cases:
+  - 选择 nvidia 运行时不等于限制 GPU 可见范围。
+  - 保留其他团队的设备分配。
+  explanation: 先修复服务启动所依赖的 JSON，再处理两个工作负载的设备分配。明确指定设备 ID 后，应在容器内核对实际可见的 GPU。
+  hints:
+  - 先读 docker 服务日志，识别配置解析失败。
+  - 验证 JSON 并保留非故障设置。
+  - 检查 Compose 的 GPU 设备请求及 GPU ID。
+  - 分别在两个容器里核对可见设备。
+  objectives:
+  - 修复 daemon.json 并恢复 Docker，保留日志和镜像源配置。
+  - 使 infer-triton-a-1 仅看到 GPU 0、1。
+  - 使 infer-triton-b-1 仅看到 GPU 2、3。
+  resources:
+  - 可用节点、文件及工具：dgx-02；/etc/docker/daemon.json；/opt/infer/compose.yaml。
+  title: 恢复 Docker Compose 推理服务
+tsh-ecc-row-remap:
+  briefing: 监控报告 {node} 的 GPU {gpu} 有不可纠正 ECC 错误，行重映射待生效。{user} 的作业 {job} 仍在运行，可从检查点重新排队。保护作业进度，在维护后恢复节点。
+  checks:
+  - 已检查 {node} 的行重映射或 ECC 状态
+  - 已为维护排空节点
+  - 在重置 GPU 或重启前已排空
+  - 作业仍在节点上时未重启、断电或设为 DOWN
+  - GPU {gpu} 的待处理重映射已生效
+  - '{user} 的作业 {job} 已重新排队'
+  - 节点在维护后恢复服务
+  edge_cases:
+  - 不要用取消作业代替重新排队。
+  - 如 GPU 仍被占用，先确认占用来源。
+  explanation: 待处理的行重映射需在 GPU 重置或重启后生效。先排空并处理可恢复作业，随后确认映射状态和节点可用。
+  hints:
+  - 查询目标节点的 ECC 和 ROW_REMAPPER 数据。
+  - 先排空节点，验证作业可从检查点重新排队。
+  - 清空设备占用后再执行 GPU 重置或节点维护。
+  - 复查映射状态并恢复 Slurm。
+  objectives:
+  - 核对 {node} 上 GPU {gpu} 的行重映射状态。
+  - 停止向节点派发新作业并妥善迁出 {user} 的作业。
+  - 应用待处理的行重映射。
+  - 确认无待处理重映射并恢复调度。
+  resources:
+  - '{node}；GPU {gpu}；作业 {job}；nvidia-smi。'
+  title: 安全处理待生效的 ECC 行重映射
+tsh-fabricmanager-down:
+  briefing: '{node} 从 550.54.15 升级到 550.90.07 后，CUDA 应用报 `system not yet initialized`，但 nvidia-smi 可见 8 块 GPU。定位原因并持久化修复，运行 deviceQuery 验证 CUDA。'
+  checks:
+  - '{node} 的 nvidia-fabricmanager 已运行'
+  - nvidia-fabricmanager 已启用开机启动
+  - 目标节点的 CUDA 验证已通过
+  - 已查看 Fabric Manager 日志
+  - 服务启动前已对照版本
+  edge_cases:
+  - 确认当前加载的驱动程序版本。
+  - 启动服务和设置开机启动均需检查。
+  explanation: nvidia-smi 枚举正常只证明 GPU 可见。NVSwitch 系统还需要与驱动程序匹配的 Fabric Manager 初始化互连，CUDA 应用才能正常工作。
+  hints:
+  - 先查看 Fabric Manager 服务状态及日志。
+  - 核对当前驱动程序及 Fabric Manager 包版本。
+  - 安装匹配版本并使服务持续可用。
+  - 在受影响节点使用 deviceQuery 实测。
+  objectives:
+  - 使 {node} 上的 CUDA 应用正常初始化。
+  - 启动 nvidia-fabricmanager 并启用开机启动。
+  - 启动服务前核对 Fabric Manager 和驱动程序版本。
+  resources:
+  - 可用节点、文件及工具：{node}；nvidia-fabricmanager；deviceQuery。
+  title: 恢复 CUDA 初始化
+tsh-first-look-at-logs:
+  briefing: '{user} 报告作业 {job}（{jobname}）从 squeue 消失。作业曾在 {node} 运行，输出文件没有错误记录。核对作业记账和节点日志，在 /root/ticket-{ticket}.txt 记录作业 ID 及 Slurm 报告的原因。仅进行只读排查。'
+  checks:
+  - 已查询并看到作业 {job}
+  - 已读取 {node} 的 slurmd 或内核日志
+  - 未重启服务或节点，也未修改 Slurm
+  - 工单记录作业 {job}
+  - 工单记录了 Slurm 报告的原因
+  edge_cases:
+  - 应用输出缺少报错时仍可查到系统级终止原因。
+  explanation: 活动队列只显示尚未结束的作业。作业记账提供最终状态，实际运行节点的日志可区分资源限制和节点故障。
+  hints:
+  - 用 sacct 查询已离开活动队列的作业。
+  - 到实际运行节点检查 slurmd 日志和内核日志。
+  - 按调度器输出保留原因标识，记录到工单文件。
+  objectives:
+  - 查找作业 {job} 的最终状态。
+  - 从 {node} 的服务或内核日志核对原因。
+  - 在 /root/ticket-{ticket}.txt 记录作业 ID 及故障原因。
+  resources:
+  - bcm-head；{node}；作业 {job}；/root/ticket-{ticket}.txt。
+  title: 查明训练作业终止的原因
+tsh-gpudirect-peermem:
+  briefing: dgx-01 和 dgx-02 升级 GPU 驱动程序后，两节点 all_reduce_perf 的总线带宽从约 370 GB/s 降至 190 GB/s。两端 InfiniBand 端口均为 400 Gb/s，NCCL 仍报告 `Using network
+    IB`。找出传输降速原因，修复并验证重启持久性。
+  checks:
+  - 两端均已加载 nvidia_peermem
+  - 两端均配置开机加载
+  - 两节点测试使用 InfiniBand 和 GPUDirect RDMA，带宽至少 350 GB/s
+  - 已查看 NCCL 调试输出
+  - 已检查相关节点的内核模块
+  edge_cases:
+  - 分别验证两端。
+  - 用 NCCL 日志和性能数据核对是否走 GPUDirect RDMA。
+  explanation: InfiniBand 工作正常仍可能通过宿主机内存中转。两端加载 nvidia_peermem 并保持开机加载后，NCCL 可恢复 GPU 直接传输。
+  hints:
+  - 在基准程序开启 NCCL_DEBUG=INFO，查看实际传输路径。
+  - 检查两端 nvidia_peermem 是否已加载。
+  - 使模块立即加载并配置开机加载。
+  - 重跑两节点测试，核对带宽和两端是否使用 GDRDMA。
+  objectives:
+  - 从 NCCL 调试输出定位原因。
+  - 在两个节点恢复 GPUDirect RDMA。
+  - 持久化两端修复。
+  - 用两节点 all_reduce_perf 验证 InfiniBand 和 GPUDirect RDMA，总线带宽至少 350 GB/s。
+  resources:
+  - 可用节点、文件及工具：bcm-head；dgx-01、dgx-02；all_reduce_perf。
+  title: 恢复跨节点 GPUDirect RDMA 带宽
+tsh-ib-port-down:
+  briefing: 包含 {node} 的多节点作业比其他节点组合慢约 12%。UFM 曾报告第 {rail} 条链路中断。先检查端口状态、物理链路和模块，再执行维护并用两节点 NCCL 验证。
+  checks:
+  - '{node} 的 mlx5_{rail} 以 400 Gb/s 恢复'
+  - 全部八个计算网络端口均为 Active
+  - 已在目标节点查看端口状态
+  - 已用 mlxlink 查链路或模块
+  - 已在维护链路前采集模块诊断
+  - 包含目标节点的 NCCL 测试达 350 GB/s
+  edge_cases:
+  - 物理维护前记录模块证据。
+  - 链路亮起后仍要检查协商速率。
+  explanation: 从逻辑状态缩小范围，用物理状态和模块诊断区分链路原因。恢复单条链路后，要用跨节点通信验证集合带宽。
+  hints:
+  - 用 ibstat 对照 {node} 与 {peer} 的端口状态。
+  - 在受影响适配器核对物理状态与速率。
+  - 使用 mlxlink 查询模块及链路诊断。
+  - 保存证据后用实验命令 reseat-cable 处理故障链路。
+  - 再次检查八条链路并重跑 NCCL 基准。
+  objectives:
+  - 使 {node} 的八条链路均以 400 Gb/s 进入 Active / LinkUp。
+  - 两节点集合通信的总线带宽至少为 350 GB/s。
+  resources:
+  - '{node}、{peer}；mlx5_{rail}；ibstat、mlxlink；实验工具 reseat-cable。'
+  title: 恢复 InfiniBand 计算网络链路
+tsh-nccl-ib-hca:
+  briefing: 软件镜像刷新后，两节点 all_reduce_perf 从约 370 GB/s 降至 2.5 GB/s。单节点测试和 InfiniBand 端口状态正常。新镜像导入了 RoCE 参考配置。修复全部 DGX 节点和软件镜像，并重新测量跨节点性能。
+  checks:
+  - 各 DGX 的 /etc/nccl.conf 均不再引用无效 mlx5_bond_0
+  - 软件镜像已修复
+  - 最近的两节点测试用 InfiniBand 达到 350 GB/s
+  - 已收集 NCCL 调试输出
+  edge_cases:
+  - 只修改测试命令的环境变量无法持久修复所有节点。
+  - 把调试日志与链路状态一并核对。
+  explanation: 错误的 HCA 过滤器会排除实际可用的 InfiniBand 适配器，即使链路正常也可能回退到套接字。修复活动配置和镜像中的默认值。
+  hints:
+  - 开启 NCCL_DEBUG=INFO 检查选中的传输。
+  - 核对 /etc/nccl.conf 中的适配器与 ibstat。
+  - 修复活动节点，并更新用于置备的软件镜像。
+  - 重跑两节点测试并核对传输类别。
+  objectives:
+  - 让所有 DGX 上的 NCCL 选择实际 InfiniBand HCA。
+  - 在软件镜像中持久化更改。
+  - 验证跨节点总线带宽至少 350 GB/s。
+  resources:
+  - 可用节点、文件及工具：dgx-01、dgx-02；/etc/nccl.conf；dgx-os-6.2-h100-image。
+  title: 修复 NCCL 的 InfiniBand 适配器选择
+tsh-nccl-slow-after-image-update:
+  briefing: dgx-01 与 dgx-02 从更新后的镜像重新置备后，16 GPU 作业从 2.1 降至 0.26 步/秒。两端单节点测试正常。定位所有跨节点瓶颈，修复运行环境及软件镜像，并复测。
+  checks:
+  - 已检查 NCCL 传输日志
+  - 已检查 DGX 节点已加载的模块
+  - 已检查 {slow} 的端口速率
+  - 两端已加载 nvidia_peermem
+  - 两端均配置开机加载
+  - dgx-os-6.2-h100-image 持久包含模块配置
+  - '{slow} 的 mlx5_{rail} 已恢复 400 Gb/s'
+  - 两节点使用 GPUDirect RDMA 且达到 350 GB/s
+  edge_cases:
+  - 部分恢复不等于达到基线。
+  - 确认所有端口速率和两端模块状态。
+  explanation: 链路降速和缺少内核模块可同时限制带宽。分别修复物理链路及直接传输条件，再通过软件镜像保留模块设置。
+  hints:
+  - 用 NCCL_DEBUG=INFO 确认实际传输路径。
+  - 检查两端 nvidia_peermem 和开机配置。
+  - 逐一核对 {slow} 的 InfiniBand 端口速率与模块。
+  - 验证修复后的两节点集合通信。
+  objectives:
+  - 诊断两个节点间 NCCL 降速的多个原因。
+  - 恢复两端 GPUDirect RDMA 并持久化到镜像。
+  - 使计算网络端口恢复 NDR 速率。
+  - 验证两端直接传输的总线带宽至少为 350 GB/s。
+  resources:
+  - dgx-01、dgx-02；{slow} 的 mlx5_{rail}；bcm-head；all_reduce_perf。
+  title: 排除镜像变更后的跨节点通信瓶颈
+tsh-node-lost-driver-after-category-change:
+  briefing: BCM 维护重启后，Slurm 将 {node} 标记为 DOWN，分配到该节点的 CUDA 作业立即失败。其他三个 DGX 节点正常。追踪故障与置备配置的关系，持久修复并恢复调度。仅变更受影响节点。
+  checks:
+  - 已在 {node} 采集故障证据
+  - 修改前已读取 BCM 节点配置
+  - 已提交将 {node} 恢复到 dgx-h100 类别
+  - 已用 DGX OS 镜像重新置备
+  - 驱动程序已加载且 slurmd 运行
+  - '{node} 已回到 IDLE'
+  - 保持其他节点及类别配置
+  edge_cases:
+  - 在节点临时安装驱动程序会在下一次置备时失效。
+  - 恢复后核对 Slurm 已注册节点。
+  explanation: 节点使用了不匹配的类别，重启时按错误的软件镜像置备。恢复正确类别并重新置备可同时恢复 NVIDIA 驱动程序和 Slurm 客户端角色。
+  hints:
+  - 先检查 {node} 的 GPU 枚举、驱动程序及系统日志。
+  - 修改前用 cmsh 对照该节点与同类节点的配置。
+  - 核对设备类别继承的软件镜像和角色。
+  - 重新置备后验证 GPU、slurmd 和 Slurm 状态。
+  objectives:
+  - 检查 {node} 的 NVIDIA 驱动程序状态。
+  - 从 BCM 置备配置定位故障。
+  - 恢复 DGX OS 镜像、驱动程序和 slurmd。
+  - 使 {node} 回到 IDLE，保持其他节点及类别配置。
+  resources:
+  - BCM 头节点 bcm-head；受影响节点 {node}；cmsh、Slurm、nvidia-smi。
+  title: 恢复维护后失联的 Slurm 节点
+tsh-numa-affinity:
+  briefing: 使用 4 块 GPU 的 ResNet-50 训练在 dgx-03 明显比 dgx-01 慢，且数据加载等待时间偏高。比较实际拓扑和作业绑定，修复 dgx-03。要求未来作业使用 GPU 所在 NUMA 节点的 CPU 核心，保留 bob 的作业 5001。
+  checks:
+  - 已查询 dgx-03 的 GPU/CPU 拓扑
+  - slurmd 正确公布 GPU 0 至 3 对应插槽 0、GPU 4 至 7 对应插槽 1
+  - 脚本要求 Slurm 强制绑定
+  - 新作业取得同一 NUMA 节点的 CPU 和 GPU
+  - 作业 5001 保持运行
+  edge_cases:
+  - 不要根据另一个节点的拓扑直接复制配置。
+  - 避免终止现有作业获取测试资源。
+  explanation: GPU 驱动正常时，远端 NUMA 访问仍可能降低数据供给速度。修正 GRES 的 CPU 核心映射和作业的资源绑定，用新作业验证实际分配。
+  hints:
+  - 对照两个基准输出，查看 dgx-03 的 nvidia-smi topo -m 及 NUMA 拓扑。
+  - 检查 gres.conf 的 Cores 绑定。
+  - 设置作业的强制绑定策略。
+  - 提交新作业，比较实际 CPU 核心和 GPU 的 NUMA 位置。
+  objectives:
+  - 采集 dgx-03 的 GPU/CPU 拓扑及作业绑定。
+  - 按实际硬件拓扑修复 slurmd 报告的亲和性。
+  - 让脚本强制 GPU/CPU 绑定并验证新作业。
+  - 保留作业 5001。
+  resources:
+  - dgx-03；/root/resnet-dali.sbatch；/root/resnet-dali-5000.out、/root/resnet-dali-4990.out；作业 5001。
+  title: 修复 Slurm 的 GPU 与 CPU 亲和性
+tsh-nvswitch-firmware-partial-update:
+  briefing: '{user} 在 {node} 进行 8 GPU all_reduce_perf 测试，带宽约 240 GB/s，其他节点约 480 GB/s。上次固件维护尚未完成验证。先诊断 {node}，再恢复互连及 Slurm 资源。作业 {job} 经用户授权可取消，禁止在有作业运行时重启或更新固件。'
+  checks:
+  - 已在变更前用 NVSM 查看节点健康或版本
+  - 目标节点各 NVSwitch 固件一致且无待更新项
+  - 所有 NVLink 已恢复
+  - 修复后的 8 GPU 测试超过 450 GB/s
+  - '{node} 已恢复 IDLE'
+  - 没有在作业运行时重启或更新固件
+  - 其他节点未重启、排空或更新固件
+  edge_cases:
+  - 先确认现有作业已退出。
+  - 只有恢复性能并验证后才恢复调度。
+  explanation: 部分 NVSwitch 固件更新会使互连性能下降，同时 GPU 枚举仍正常。通过 NVSM 查证固件差异，在无作业时完成更新，然后验证链路和带宽。
+  hints:
+  - 变更前查看 NVSM 的健康及固件信息。
+  - 对照 NVSwitch 版本与 NVLink 链路。
+  - 排空目标节点并确认无作业后完成固件维护。
+  - 复测八块 GPU 的带宽，再恢复调度。
+  objectives:
+  - 通过 NVSM、NVLink 和基准工具诊断。
+  - 恢复统一的 NVSwitch 固件、链路状态和期望带宽。
+  - 使 {node} 回到 IDLE。
+  - 保护其他节点并在目标节点无作业运行时维护。
+  resources:
+  - '{node}；作业 {job}；NVSM、nvidia-smi、all_reduce_perf。'
+  title: 恢复 NVSwitch 固件与节点带宽
+tsh-power-cap-persistence:
+  briefing: 同一 ResNet 基准在 {node} 上比 {peer} 慢约 40%，温度正常。该节点曾用于节能测试，空闲后首次运行 nvidia-smi 也较慢。检查当前限制并恢复标准 GPU 设置。
+  checks:
+  - 每块 GPU 的功率上限均为 700 W
+  - 已解除 SW Power Cap 降频
+  - 全部 GPU 均启用持久化模式
+  - 已读取 {node} 的时钟事件原因
+  edge_cases:
+  - 功率与温度是不同的限制条件。
+  - 确认修改适用于目标节点上的全部 GPU。
+  explanation: 先根据时钟事件定位限制，再恢复默认功率上限。持久化模式可减少空闲后重复初始化的开销。
+  hints:
+  - 查看 {node} 的时钟事件原因并与健康节点对比。
+  - 比较当前、默认功率上限及其生效状态。
+  - 恢复持久化模式后核对所有 GPU。
+  objectives:
+  - 恢复 {node} 全部 GPU 的默认功率上限。
+  - 消除软件功率上限导致的降频。
+  - 启用全部 GPU 的持久化模式。
+  resources:
+  - '{node}；对照节点 {peer}；nvidia-smi。'
+  title: 排除 GPU 功率上限引起的降频
+tsh-slurm-node-down-munge:
+  briefing: '{node} 更换系统盘后可通过 SSH 访问，slurmd 已运行，但 Slurm 显示 `DOWN* Not responding`。仅修复 {node}，保持头节点和其他计算节点的身份验证配置。'
+  checks:
+  - 已确认 {node} 的身份验证失败
+  - 复制密钥或重启服务前已收集证据
+  - '{node} 使用集群 MUNGE 密钥'
+  - munged 已重新加载正确密钥
+  - 集群其他节点及头节点密钥保持原状
+  - '{node} 响应且处于 IDLE'
+  edge_cases:
+  - 不要轮换正常节点的密钥。
+  - 检查密钥文件的所有者和访问权限。
+  explanation: 运行中的 slurmd 仍可能因 MUNGE 密钥不一致无法注册。仅同步受影响节点的密钥，重新加载 MUNGE 并验证身份验证后，再恢复调度。
+  hints:
+  - 查看目标节点和控制器的服务日志。
+  - 在更改前验证跨主机 MUNGE 凭据。
+  - 核对目标节点的密钥、文件权限及服务加载状态。
+  - 服务恢复后验证 Slurm 节点状态。
+  objectives:
+  - 用日志或凭据测试确认控制器无法通信的原因。
+  - 使目标节点使用集群的 MUNGE 密钥。
+  - 确认 {node} 响应并回到 IDLE。
+  - 保持其他节点及头节点密钥。
+  resources:
+  - 可用节点、文件及工具：bcm-head；{node}；Slurm；MUNGE。
+  title: 恢复换盘后的 Slurm 节点认证
+tsh-storage-io-bottleneck:
+  briefing: dgx-02 的 8 GPU ResNet-50 训练约为 2,000 张图像/秒，GPU 利用率在空闲与满载间波动，DCGM 和 NVLink 检查正常。作业脚本 /home/alice/resnet50/train.sbatch 加载 job.env。定位
+    DALI 输入瓶颈，恢复 GPUDirect Storage，并用 dataloader-bench 验证。
+  checks:
+  - job.env 使用 Lustre 上的数据集
+  - 每块 GPU 至少配置八个数据加载进程并启用 GDS
+  - dgx-02 已加载 nvidia_fs
+  - 当前 job.env 的实测启用 GDS 且输入已不再受限
+  - 已在目标节点记录 GPU 利用率波动
+  - 已在目标节点运行 GDS 平台检查
+  edge_cases:
+  - 检查 GDS 兼容模式是否仍在回退。
+  - 只提高进程数无法修复慢存储路径。
+  explanation: 原配置受输入路径和数据加载进程数限制。切换到 Lustre、启用直接存储路径并调整数据加载并发后，用独立基准验证能持续供给 GPU。
+  hints:
+  - 先采集 GPU 利用率及输入等待。
+  - 用 GDS 平台检查确认模块和文件系统。
+  - 核对 job.env 的数据路径、GDS 选项和进程数。
+  - 运行基准对照实际吞吐量和限制因素。
+  objectives:
+  - 记录 GPU 等待输入的现象并诊断瓶颈。
+  - 从快速文件系统读取数据。
+  - 验证 GPUDirect Storage 实际启用。
+  - 为每块 GPU 配足数据加载进程。
+  - 使用当前 job.env 运行 dataloader-bench，确认输入可满足 GPU 吞吐需求。
+  resources:
+  - 可用节点、文件及工具：dgx-02；/home/alice/resnet50/job.env；/lustre/datasets/imagenet-npy；dataloader-bench。
+  title: 优化训练数据读取路径
+tsh-thermal-throttle:
+  briefing: '{node} 与 {peer} 的训练耗时增加 35%，NCCL 显示各进程在等待 {node} 的一块 GPU。工程师正在进行复现测试。确认实际限速原因，避免向故障节点派发新作业，保留支持证据。'
+  checks:
+  - '{node} 已排空并记录原因'
+  - 目标节点故障风扇的硬件工单已创建
+  - 已在 {node} 采集 nvidia-bug-report
+  - 未修改功率和频率限制
+  - 已读取目标节点温度或时钟事件
+  - 已查询目标节点 BMC 的系统事件日志
+  edge_cases:
+  - 提高功率上限无法修复冷却问题。
+  - 不要只依据 NCCL 等待现象更换 GPU。
+  explanation: 时钟事件和 BMC 证据共同指向冷却故障。排空节点可以保护后续作业，并保留当前运行任务。支持包和部件信息用于交接维修。
+  hints:
+  - 查看时钟事件和温度，比较各 GPU。
+  - 读取 BMC 的系统事件日志并核对 {fan}。
+  - 用 Slurm 排空节点并填写原因。
+  - 收集 NVIDIA 支持包，用 hwticket 为实际故障部件登记。
+  objectives:
+  - 利用 GPU 和 BMC 的数据定位故障 GPU。
+  - 排空 {node}，避免终止其他作业。
+  - 收集支持包并为故障部件创建工单。
+  - 保持功率及频率设置。
+  resources:
+  - '{node}；对照节点 {peer}；BMC；hwticket。'
+  title: 处理 GPU 热降频和硬件故障
+tsh-which-gpu-is-which:
+  briefing: '{node} 的 BMC 报告总线 0000:{busl}:00.0 有可纠正 PCIe 错误。为后续维护确认对应 GPU，在 /root/gpu-report-{node}.txt 写入其索引、UUID 和序列号。不要重置 GPU、排空或重启节点。'
+  checks:
+  - 已在 {node} 查询目标总线 {bus}:00.0 上的 GPU
+  - 已记录目标 GPU 的 UUID
+  - 已记录目标 GPU 的序列号
+  - 已记录目标 GPU 的 nvidia-smi 索引
+  - 节点保持 IDLE 且 GPU 未重置
+  edge_cases:
+  - GPU 索引可能随枚举变化。
+  - 核对总线编号时注意输出中的前导零。
+  explanation: BMC 提供 PCIe 总线地址，nvidia-smi 将地址关联到实际 GPU。使用 UUID 和序列号便于硬件支持核对部件。
+  hints:
+  - 在目标节点用 nvidia-smi 查询 PCIe 总线地址。
+  - 对照总线地址、索引、UUID 和序列号。
+  - 将结果写入报告，避免变更设备状态。
+  objectives:
+  - 在 {node} 查询总线地址对应的 GPU。
+  - 记录索引、UUID 和序列号。
+  - 保持节点处于 IDLE 并避免重置 GPU。
+  resources:
+  - 可用节点、文件及工具：{node}；nvidia-smi；/root/gpu-report-{node}.txt。
+  title: 根据 PCIe 总线地址定位 GPU
+tsh-xid79-drained-node:
+  briefing: '{user} 的 8 GPU 作业 {job} 失败。{node} 随后由健康检查排空。判断排空原因，采集故障证据。恢复 GPU 后，只有通过诊断才能将节点交还 Slurm。'
+  checks:
+  - 已读取 {node} 的内核与 Xid 日志
+  - 重启前已保存支持包
+  - 重启或断电前已确认日志中的故障
+  - 全部八块 GPU 已可见
+  - 已通过至少 2 级 DCGM 诊断
+  - 通过诊断后才恢复调度
+  - slurmd 报告全部八块 GPU
+  - 节点已恢复服务
+  edge_cases:
+  - 重启会丢失部分临时诊断数据。
+  - GPU 可枚举并不能代替健康诊断。
+  explanation: Xid 与 PCIe 地址可解释 GPU 掉线。重启前保存日志和支持包，恢复设备后用 DCGM 诊断确认健康，再恢复 Slurm 接收作业。
+  hints:
+  - 在 {node} 的内核日志定位 Xid 错误。
+  - 重启前收集 NVIDIA 支持包。
+  - 恢复设备后核对全部 GPU 及 DCGM 诊断。
+  - 确认 Slurm 报告资源正确，再恢复节点。
+  objectives:
+  - 从目标节点日志诊断故障。
+  - 恢复缺失的 GPU。
+  - 恢复节点前通过至少 2 级 DCGM 诊断。
+  - 确认 {node} 恢复调度。
+  resources:
+  - '{node}；作业 {job}；dmesg、dcgmi、nvidia-bug-report.sh。'
+  title: 验证 Slurm 排空节点的 GPU 恢复
+wkl-k8s-pod-pending-gpu:
+  briefing: bert-pretrain 需在单个 DGX 上使用全部 8 块 GPU，当前保持 Pending。{c1} 和 {c2} 的固件维护已结束；{f1} 和 {f2} 正在运行推理副本。核对清单的 {bad} 块 GPU 请求与节点容量。保留正在运行的推理工作负载。
+  checks:
+  - bert-pretrain 已在 DGX 节点运行
+  - Pod 申请恰好 8 个 nvidia.com/gpu
+  - 清单中的 trainer 容器申请 8 块 GPU
+  - '{c1} 和 {c2} 已恢复调度'
+  - 两个推理副本保持运行
+  - 没有删除运行中的 Pod 释放 GPU
+  - 已查看调度失败原因
+  edge_cases:
+  - 集群总空闲量不能替代单节点容量。
+  - 先检查节点状态和调度事件，再变更资源请求。
+  explanation: Pod 的 GPU 请求必须在一个节点上满足。更正资源请求并恢复维护完毕的节点后，可将训练作业放到空闲 DGX，保留正在提供服务的推理副本。
+  hints:
+  - 读取 bert-pretrain 的 FailedScheduling 事件，统计每种阻塞原因。
+  - 比较清单请求值和单个 DGX 的 Capacity、Allocatable。
+  - 确认维护完成且节点 Ready 后再恢复调度。
+  - 应用更正后的清单，核对训练 Pod 和推理副本状态。
+  objectives:
+  - 使 bert-pretrain 在 DGX 节点以 8 块 GPU 运行。
+  - 将 /root/bert-pretrain.yaml 中的资源请求更正为 8。
+  - 恢复 {c1} 和 {c2} 的可调度状态。
+  - 保留两个推理副本运行。
+  resources:
+  - bcm-head 的 /root/bert-pretrain.yaml；维护节点 {c1}、{c2}；推理节点 {f1}、{f2}。
+  title: 恢复训练 Pod 调度
+wkl-k8s-pod-pending-nodeselector:
+  briefing: cuda-test Pod 一直处于 Pending。集群节点均为 Ready。使该 Pod 仅在 H100 节点调度并完成，保留节点选择器。
+  checks:
+  - 已查看 Pod 调度事件
+  - 已查看 DGX 节点的 GPU 产品标签
+  - 清单保留匹配 H100 的 nodeSelector
+  - Pod 在 DGX 节点取得申请的 GPU
+  - 没有 Pending 的 cuda-test Pod
+  edge_cases:
+  - 保留选择器约束，避免工作负载调度到其他 GPU 型号。
+  - Pod 的节点选择器通常不能原地更新。
+  explanation: 节点选择器要求标签值完全匹配。清单中的型号值与 GPU Feature Discovery 写入的 NVIDIA-H100-80GB-HBM3 不一致。修正选择器后重新创建 Pod。
+  hints:
+  - 在 kubectl describe pod 结果中查看 FailedScheduling 事件。
+  - 列出 GPU 节点的产品标签，逐字符核对选择器。
+  - 修正清单，然后重新创建 Pod 并查看调度结果。
+  objectives:
+  - 从事件找出限制 Pod 调度的规则。
+  - 将清单中的选择器与节点标签逐项对照。
+  - 保留与 H100 标签匹配的 nodeSelector。
+  - 确认 Pod 在 DGX 节点完成。
+  resources:
+  - bcm-head 的 /root/cuda-test.yaml；cuda-test Pod；DGX H100 节点。
+  title: 修正 Pod 的节点选择器
+wkl-k8s-replica-pending-after-mig:
+  briefing: triton Deployment 的两个副本各请求 4 块完整 GPU，只能调度到 team=inference 节点。{mig} 的 GPU 已划分为 MIG 实例，另一个推理节点 {other} 有作业在运行。使两个副本恢复，保留 MIG 布局、embed-batch
+    和 Deployment 的节点选择器。
+  checks:
+  - 已读取 Pod 调度事件
+  - 已查看节点标签或可分配资源
+  - 两个副本均在推理节点各使用 4 块 GPU
+  - 无 Pending 副本
+  - 保留 team=inference 选择器
+  - '{mig} 保留已应用的 all-1g.10gb 配置'
+  - embed-batch 保持运行
+  edge_cases:
+  - 不要改用 MIG 切片替代工作负载要求的完整 GPU。
+  - 保持节点选择器和其他运行中的工作负载。
+  explanation: 同一个 Insufficient nvidia.com/gpu 可能来自资源耗尽或资源类型变化。MIG 实例公布独立资源名。给有空闲完整 GPU 的合适节点增加推理标签，可恢复服务并保留现有配置。
+  hints:
+  - 查看 Pending 副本的 FailedScheduling 事件。
+  - 对照 {mig} 的 nvidia.com/mig-1g.10gb 和 nvidia.com/gpu 可分配数量。
+  - 检查 {spare} 的空闲 GPU，评估是否可扩充推理节点池。
+  objectives:
+  - 根据事件和节点资源诊断第二个副本的调度失败。
+  - 确认 MIG 布局如何影响完整 GPU 资源。
+  - 在 team=inference 节点运行两个副本。
+  - 保留 {mig} 上的 MIG 布局、embed-batch 及节点选择器。
+  resources:
+  - bcm-head 的 /root/triton.yaml；推理节点 {mig}、{other}；候选节点 {spare}。
+  title: 恢复 MIG 配置变更后的推理容量
+wkl-k8s-taint-toleration:
+  briefing: GPU 节点配置了 nvidia.com/gpu=present:NoSchedule 污点。triton-inference 的两个副本各需 1 块 GPU，当前均处于 Pending。保留节点污点，修正工作负载清单并使两个副本运行。
+  checks:
+  - 四个节点均保留原污点
+  - Deployment 的 Pod 模板已容忍污点
+  - /root/triton.yaml 已更新容忍度
+  - 两个副本在 DGX 节点运行且各申请 1 块 GPU
+  - 无 Pending 副本
+  - 已查看调度失败事件
+  edge_cases:
+  - 容忍度允许调度到有污点的节点。
+  - 用 GPU 资源请求约束实际设备分配。
+  explanation: 'NoSchedule 阻止不具备匹配容忍度的 Pod 调度。operator: Equal 要求键和值匹配，并检查 effect。修正 Deployment 的 Pod 模板后，重新创建的副本可调度。'
+  hints:
+  - 查看 app=triton-inference 的 Pod 事件，记录未容忍的污点。
+  - 对照 /root/triton.yaml 中容忍度的键、值和 effect。
+  - '使用实际污点值，或按需使用 operator: Exists，再应用清单。'
+  objectives:
+  - 保留四个 DGX 节点的现有污点。
+  - 使 triton-inference 的 Pod 模板容忍该污点。
+  - 验证两个副本均在 DGX 节点运行，无 Pending 副本。
+  resources:
+  - bcm-head 的 /root/triton.yaml；triton-inference Deployment；dgx-01 至 dgx-04。
+  title: 将推理工作负载调度到 GPU 节点
+wkl-pyxis-container-job:
+  briefing: 从头节点启动 NGC PyTorch 作业时，srun 报 `unrecognized option --container-image`。各节点已安装 Pyxis 和 Enroot。恢复提交端的插件配置，并在 defq 上用 2 块 GPU 完成容器验证。
+  checks:
+  - bcm-head 的插件配置已加载 spank_pyxis.so
+  - 使用 nvcr.io#nvidia/pytorch:24.05-py3 的 2 GPU 作业已成功退出
+  - 已检查 SPANK 配置
+  edge_cases:
+  - 修复执行 srun 的节点。
+  - 镜像引用应符合 Pyxis 支持的语法。
+  explanation: Slurm 提交端加载 Pyxis 以注册容器选项，计算端的 slurmstepd 则用它调用 Enroot。提交端缺少插件配置时，命令在分配资源之前即失败。
+  hints:
+  - 检查 bcm-head 的 srun 是否识别 --container-image。
+  - 对照头节点和 DGX 节点的 plugstack.conf 及包含文件。
+  - 核对 spank_pyxis.so 路径和插件加载配置。
+  - 提交作业并验证容器内 PyTorch 看到 2 块 GPU。
+  objectives:
+  - 在 bcm-head 加载 Pyxis SPANK 插件。
+  - 使用 nvidia/pytorch:24.05-py3 镜像在 2 块 GPU 上完成验证作业。
+  resources:
+  - bcm-head 的 /etc/slurm/plugstack.conf；defq 分区；nvcr.io/nvidia/pytorch:24.05-py3。
+  title: 通过 Slurm 和 Pyxis 运行容器作业
+wkl-runai-fractional-gpu:
+  briefing: nlp 项目保证配额为 1 块 GPU。jlab-a 和 jlab-b 各申请 1 块 GPU，其中一个一直 Pending。为两个交互工作负载各分配 0.5 GPU，并将 embed-batch 从 vision 转至 nlp，保留 vision 的 detr-train。三个重新提交的工作负载均使用
+    nvcr.io/nvidia/pytorch:24.05-py3。
+  checks:
+  - 两个交互工作负载在 nlp 运行且各用 0.5 GPU
+  - 两个工作负载共享物理 GPU
+  - embed-batch 在 nlp 以可抢占模式使用 0.5 GPU
+  - 三个工作负载均使用指定镜像
+  - vision 中没有 embed-batch
+  - detr-train 保持运行
+  - 已查看 Run:ai 调度信息
+  edge_cases:
+  - 配额用尽与物理 GPU 全部占用是不同的状态。
+  - 迁移作业前核对项目和镜像，避免影响其他作业。
+  explanation: 不可抢占的交互工作负载受保证配额约束。两个 0.5 GPU 请求可共享一块 GPU。训练工作负载可抢占，在空闲资源允许时使用超额配额。
+  hints:
+  - 用 runai describe job 查看 Pending 事件及 nlp 配额。
+  - 比较交互工作负载申请量与项目保证配额。
+  - 使用 0.5 GPU 重新提交两个交互工作负载。
+  - 用可抢占训练模式在 nlp 提交 embed-batch。
+  - 检查项目、镜像、GPU 分配及 detr-train 状态。
+  objectives:
+  - 在 nlp 运行 jlab-a 和 jlab-b，均为不可抢占的交互工作负载且各用 0.5 GPU。
+  - 使两个工作负载共享同一物理 GPU。
+  - 在 nlp 运行可抢占的 embed-batch（0.5 GPU），清除 vision 中的旧作业。
+  - 保持 detr-train 运行。
+  resources:
+  - Run:ai 项目 nlp 和 vision；dgx-04；工作负载 jlab-a、jlab-b、embed-batch 和 detr-train。
+  title: 在 Run:ai 中调度分数 GPU 工作负载
+wkl-slurm-first-gpu-job:
+  briefing: 在头节点创建 /root/hello-gpu.sbatch。作业名为 hello-gpu，申请 1 块 GPU，时限 5 分钟，执行 nvidia-smi -L。提交作业后跟踪其状态，并从输出确认分配结果。
+  checks:
+  - 脚本包含解释器声明
+  - '脚本使用 #SBATCH 申请 GPU'
+  - hello-gpu 已按资源和时限要求完成
+  - 作业输出列出分配的 GPU
+  - 已用 squeue 或 sacct 查看作业
+  edge_cases:
+  - 排队中的作业可能尚未生成输出。
+  - 申请 GPU 与选择 GPU 节点是两件事。
+  explanation: 'sbatch 将 #SBATCH 行作为提交选项。Slurm 按 GRES 分配设备，容器或进程只能读取分配给作业的 GPU。用作业记账和实际输出共同确认结果。'
+  hints:
+  - '用 #SBATCH 指定作业名、GPU 和时限。'
+  - 记下 sbatch 返回的作业 ID，用 squeue 跟踪。
+  - 用 sacct 确认完成状态并查看输出文件。
+  objectives:
+  - 创建申请 1 块 GPU 的批处理脚本。
+  - 完成名为 hello-gpu、时限为 5 分钟的作业。
+  - 确认输出列出作业可见的 GPU。
+  - 用 squeue 或 sacct 查看作业。
+  resources:
+  - 可用节点、文件及工具：bcm-head；/root/hello-gpu.sbatch；Slurm。
+  title: 提交 GPU 批处理作业
+wkl-slurm-multinode-sbatch:
+  briefing: llama-2node 测试作业 3001 只启动 2 个进程，每个进程可见 4 块 GPU。目标为 2 个独占节点，每节点 8 块 GPU、8 个任务。保留 bob 的作业 3002。
+  checks:
+  - 脚本申请每节点 8 块 GPU
+  - 脚本申请每节点 8 个任务且独占节点
+  - 新作业按目标分配并成功完成
+  - 16 个进程均报告 8 块本地 GPU
+  - bob 的作业 3002 保持运行
+  edge_cases:
+  - 勿取消其他用户的作业获取空闲节点。
+  - 仅检查作业退出码无法确认分配和进程数。
+  explanation: --gpus 指定作业总量，--gpus-per-node 或 --gres 指定每节点数量。任务数由单独的 Slurm 选项控制。调整两者后，用实际输出验证训练启动结果。
+  hints:
+  - 通过 sacct 和日志检查作业 3001 的实际资源。
+  - 区分全作业 GPU 数和每节点 GPU 数。
+  - 检查 --ntasks-per-node 和 --exclusive，按节点分配任务。
+  - 用新作业的输出验证进程数及每个进程的设备可见性。
+  objectives:
+  - 修改 /root/llama-2node.sbatch，申请 2 个独占节点，每节点 8 块 GPU 和 8 个任务。
+  - 完成新作业并确认 16 个进程均报告本地 8 块 GPU。
+  - 保持作业 3002 运行。
+  resources:
+  - bcm-head 的 /root/llama-2node.sbatch；Slurm 作业 3001、3002。
+  title: 运行两节点 Slurm 训练作业
+wkl-slurm-pending-reasons:
+  briefing: alice 的 2001 在维护后持续排队。bob 的 2002 在 short 分区无法启动。carol 的 /root/ddp.sbatch 请求单节点 16 块 GPU，提交失败。分别诊断并恢复三个作业。
+  checks:
+  - 作业 2001 已启动
+  - batch 分区已恢复 UP
+  - 作业 2002 已在 short 的 4 小时时限内启动
+  - ddp-train 已使用 2 个节点共 16 块 GPU
+  - 已查看调度等待原因
+  edge_cases:
+  - 分区可接受提交但仍处于 DOWN。
+  - 增加节点数时同时校正每节点 GPU 请求。
+  explanation: 三个作业受不同约束阻塞：分区未恢复、时限超过分区上限、单节点资源请求超过容量。逐项修正并用调度器记录验证。
+  hints:
+  - 在 squeue 的 NODELIST(REASON) 列和 scontrol 结果中核对原因。
+  - 检查分区状态和 MaxTime，分别处理 PartitionDown 和 PartitionTimeLimit。
+  - 把 16 块 GPU 请求分配给两个节点，核对每节点资源。
+  - 分别跟踪三个作业，确认修复后进入运行或完成。
+  objectives:
+  - 使作业 2001 启动。
+  - 在 short 分区时限内运行作业 2002。
+  - 使 carol 的 ddp-train 以 2 节点、每节点 8 块 GPU 运行。
+  resources:
+  - Slurm 作业 2001 和 2002；batch 和 short 分区；/root/ddp.sbatch。
+  title: 根据 Slurm 原因字段恢复三个作业

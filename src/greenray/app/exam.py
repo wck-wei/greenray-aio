@@ -6,7 +6,6 @@ import time
 
 from ..content import questions as qb
 from ..content import scenarios as sc
-from ..content import solutions
 from . import progress
 from .ui import UI, TimeUp
 
@@ -41,27 +40,30 @@ def read_answer(ui: UI, q: dict, deadline: float, flagged: set, keep: str | None
             return "keep"
         if raw == "f":
             flagged.add(q["id"])
-            ui.out(ui.dim("flagged for review"))
+            ui.out(ui.dim(ui.t("flagged for review")))
             continue
         if raw == "u":
             flagged.discard(q["id"])
-            ui.out(ui.dim("flag removed"))
+            ui.out(ui.dim(ui.t("flag removed")))
             continue
         ans = qb.parse_answer(raw, len(q["choices"]))
         if ans is None:
-            ui.out(ui.dim("Enter letters like B, or A C when the question asks you to choose two."))
+            ui.out(ui.dim(ui.t("Enter letters like B, or A C when the question asks you to choose two.")))
             continue
         if len(ans) != need:
-            wanted = "exactly one answer" if need == 1 else f"exactly {need} answers"
-            ui.out(ui.yellow(f"This question takes {wanted}; you gave {len(ans)}. Nothing was recorded."))
+            wanted = ui.t("exactly one answer") if need == 1 else ui.t("exactly {0} answers", need)
+            ui.out(ui.yellow(ui.t("This question takes {0}; you gave {1}. Nothing was recorded.", wanted, len(ans))))
             continue
         return ans
 
 
 def show_question(ui: UI, qs: list[dict], i: int, deadline: float) -> None:
-    q = qs[i]
+    q = ui.locale.question(qs[i])
     left = max(0.0, deadline - time.time())
-    ui.out(ui.bold(f"\nQ{i + 1}/{len(qs)}") + ui.dim(f"  [{q['domain']}]  ({int(left // 60)}m left)"))
+    ui.out(
+        ui.bold(ui.t("\nQ{0}/{1}", i + 1, len(qs)))
+        + ui.dim(ui.t("  [{0}]  ({1}m left)", ui.t(q["domain"]), int(left // 60)))
+    )
     ui.out(ui.bold(q["question"].rstrip()))
     for j, c in enumerate(q["choices"]):
         ui.out(f"  {qb.LETTERS[j]}. {c}")
@@ -81,7 +83,15 @@ def ask_questions(
     ``leave`` says where ``q`` takes the learner, since a mock returns to its menu and a drill ends.
     An answer typed after ``deadline`` is not recorded.
     """
-    ui.out(ui.dim(f"Answer with letters (B, or A C for 'choose two'). s skips, {flag_note}, q to {leave}."))
+    ui.out(
+        ui.dim(
+            ui.t(
+                "Answer with letters (B, or A C for 'choose two'). s skips, {0}, q to {1}.",
+                ui.t(flag_note),
+                ui.t(leave),
+            )
+        )
+    )
 
     def ask(i: int) -> str:
         if time.time() >= deadline:
@@ -89,7 +99,7 @@ def ask_questions(
         show_question(ui, qs, i, deadline)
         result = read_answer(ui, qs[i], deadline, flagged)
         if result == "timeout":
-            ui.out(ui.red("\nTime is up. That answer was not recorded."))
+            ui.out(ui.red(ui.t("\nTime is up. That answer was not recorded.")))
             return "quit"
         if isinstance(result, set):
             answers[qs[i]["id"]] = result
@@ -108,7 +118,7 @@ def ask_questions(
         if not skipped:
             return
         if attempt == 0:
-            ui.out(ui.yellow(f"\nGoing back to {len(skipped)} skipped question(s)."))
+            ui.out(ui.yellow(ui.t("\nGoing back to {0} skipped question(s).", len(skipped))))
         pending = skipped
 
 
@@ -122,12 +132,14 @@ def review_before_submit(ui: UI, qs: list[dict], deadline: float, answers: dict,
     while time.time() < deadline:
         marked = [i for i, q in enumerate(qs) if q["id"] in flagged]
         open_ = [i for i, q in enumerate(qs) if q["id"] not in answers]
-        ui.out(ui.bold("\n--- Review before submitting ---"))
-        ui.out(f"  Flagged: {', '.join(f'Q{i + 1}' for i in marked) or 'none'}")
-        ui.out(f"  Unanswered: {', '.join(f'Q{i + 1}' for i in open_) or 'none'}")
-        ui.out(ui.dim("  Enter a question number to revisit it, f for the flagged ones in turn, or q to go back."))
+        ui.out(ui.bold(ui.t("\n--- Review before submitting ---")))
+        ui.out(ui.t("  Flagged: {0}", ", ".join(ui.t("Q{0}", i + 1) for i in marked) or ui.t("none")))
+        ui.out(ui.t("  Unanswered: {0}", ", ".join(ui.t("Q{0}", i + 1) for i in open_) or ui.t("none")))
+        ui.out(
+            ui.dim(ui.t("  Enter a question number to revisit it, f for the flagged ones in turn, or q to go back."))
+        )
         try:
-            choice = ui.ask_until("review> ", deadline, typed=True).strip().lower()
+            choice = ui.ask_until(ui.t("review> "), deadline, typed=True).strip().lower()
         except KeyboardInterrupt:
             ui.out("")
             return
@@ -138,36 +150,40 @@ def review_before_submit(ui: UI, qs: list[dict], deadline: float, answers: dict,
         if choice == "f":
             todo = marked
             if not todo:
-                ui.out(ui.dim("No question is flagged."))
+                ui.out(ui.dim(ui.t("No question is flagged.")))
         elif choice.lstrip("q").isdigit() and 1 <= int(choice.lstrip("q")) <= len(qs):
             todo = [int(choice.lstrip("q")) - 1]
         else:
-            ui.out(ui.red(f"Unknown choice '{choice}'. Enter a number from 1 to {len(qs)}, f, or q."))
+            ui.out(ui.red(ui.t("Unknown choice '{0}'. Enter a number from 1 to {1}, f, or q.", choice, len(qs))))
             continue
         for i in todo:
             q = qs[i]
             show_question(ui, qs, i, deadline)
-            state = "flagged" if q["id"] in flagged else "not flagged"
+            state = ui.t("flagged" if q["id"] in flagged else "not flagged")
             ui.out(
                 ui.dim(
-                    f"Your answer: {letters(q)} ({state}). New letters change it, Enter keeps it, "
-                    "f flags, u removes the flag, q stops."
+                    ui.t(
+                        "Your answer: {0} ({1}). New letters change it, Enter keeps it, f flags, u removes the flag, q stops.",
+                        letters(q),
+                        state,
+                    )
                 )
             )
             result = read_answer(ui, q, deadline, flagged, keep=letters(q))
             if result in ("timeout", "quit"):
                 if result == "timeout":
-                    ui.out(ui.red("\nTime is up. That answer was not recorded."))
+                    ui.out(ui.red(ui.t("\nTime is up. That answer was not recorded.")))
                 break
             if isinstance(result, set):
                 answers[q["id"]] = result
-                ui.out(ui.dim(f"Answer changed to {letters(q)}."))
+                ui.out(ui.dim(ui.t("Answer changed to {0}.", letters(q))))
 
 
 def review(ui: UI, q: dict, given: set | None) -> None:
+    q = ui.locale.question(q)
     right = ", ".join(qb.LETTERS[a] for a in q["answer"])
     yours = ", ".join(qb.LETTERS[a] for a in sorted(given)) if given else "-"
-    ui.out(ui.bold(f"\n[{q['id']}] {q['domain']}"))
+    ui.out(ui.bold(f"\n[{q['id']}] {ui.t(q['domain'])}"))
     ui.out(q["question"].rstrip())
     for j, c in enumerate(q["choices"]):
         line = f"{qb.LETTERS[j]}. {c}"
@@ -177,16 +193,16 @@ def review(ui: UI, q: dict, given: set | None) -> None:
             ui.out("  " + ui.red(f"✘ {line}"))
         else:
             ui.out(f"    {line}")
-    ui.out(f"Your answer: {yours}   Correct: {right}")
+    ui.out(ui.t("Your answer: {0}   Correct: {1}", yours, right))
     if q.get("explanation"):
         ui.out(ui.blue(q["explanation"].rstrip()))
     if q.get("lab"):
-        ui.out(ui.yellow(f"Practise hands-on: greenray lab {sc.find(q['lab']).code}"))
+        ui.out(ui.yellow(ui.t("Practise hands-on: greenray lab {0}", sc.find(q["lab"]).code)))
 
 
 def offer_review(ui: UI, qs: list[dict], answers: dict, missed: list[str], flagged: set) -> None:
     to_review = [q for q in qs if q["id"] in missed or q["id"] in flagged]
-    if to_review and ui.ask("\nReview explanations for missed/flagged questions? [Y/n] ").strip().lower() in (
+    if to_review and ui.ask(ui.t("\nReview explanations for missed/flagged questions? [Y/n] ")).strip().lower() in (
         "",
         "y",
         "yes",
@@ -198,10 +214,10 @@ def offer_review(ui: UI, qs: list[dict], answers: dict, missed: list[str], flagg
 def load_scored_bank(ui: UI) -> list[dict] | None:
     bank = qb.load_bank()
     if not bank:
-        ui.out(ui.red("The question bank is empty."))
+        ui.out(ui.red(ui.t("The question bank is empty.")))
         return None
     if not qb.has_answers(bank):
-        ui.out(ui.red("The exam needs the answer key to score you.\n") + solutions.missing_message())
+        ui.out(ui.red(ui.t("The exam needs the answer key to score you.\n")) + ui.locale.missing_solutions())
         return None
     return bank
 
@@ -211,26 +227,33 @@ def run_exam(ui: UI, n: int = 60, minutes: int = 120, domain: str | None = None)
     if bank is None:
         return
     qs = qb.pick(bank, n, domain)
-    scope = f"domain: {domain}" if domain else "weighted by the official blueprint"
-    ui.out(ui.bold(f"\nQuestion drill: {len(qs)} questions, {minutes} minutes, {scope}"))
+    scope = ui.t("domain: {0}", ui.t(domain)) if domain else ui.t("weighted by the official blueprint")
+    ui.out(ui.bold(ui.t("\nQuestion drill: {0} questions, {1} minutes, {2}", len(qs), minutes, scope)))
     start = time.time()
     answers: dict = {}
     flagged: set = set()
     ask_questions(ui, qs, start + minutes * 60, answers, flagged)
     elapsed = (time.time() - start) / 60
     if not answers:
-        ui.out(ui.yellow("\nNo question was answered; nothing is recorded."))
+        ui.out(ui.yellow(ui.t("\nNo question was answered; nothing is recorded.")))
         return
     res = qb.score(qs, answers)
-    verdict = ui.green("PASS") if res["pct"] >= PRACTICE_PASS_PCT else ui.red("NOT YET")
+    verdict = ui.green(ui.t("PASS")) if res["pct"] >= PRACTICE_PASS_PCT else ui.red(ui.t("NOT YET"))
     ui.out(
         ui.bold(
-            f"\nScore: {res['correct']}/{res['total']} = {res['pct']:.1f}%  {verdict}  "
-            f"(practice target {PRACTICE_PASS_PCT:.0f}%, {elapsed:.0f} min)"
+            ui.t(
+                "\nScore: {0}/{1} = {2:.1f}%  {3}  (practice target {4:.0f}%, {5:.0f} min)",
+                res["correct"],
+                res["total"],
+                res["pct"],
+                verdict,
+                PRACTICE_PASS_PCT,
+                elapsed,
+            )
         )
     )
     for d, s in res["per_domain"].items():
-        ui.out(f"  {d:<36} {s}")
+        ui.out(f"  {ui.t(d):<36} {s}")
     progress.record_exam(
         "drill" if domain else "questions",
         res["pct"],

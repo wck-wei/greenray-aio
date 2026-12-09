@@ -23,23 +23,23 @@ def list_scenarios(ui: UI, at_prompt: bool = False) -> None:
             group = [s for s in in_domain if s.difficulty == level]
             if not group:
                 continue
-            rows.append(["", ui.level(level, level.capitalize()), "", ""])
+            rows.append(["", ui.level(level, ui.t(level.capitalize())), "", ""])
             styles.append("")
             for s in group:
                 p = prog.get(s.id)
                 mark = "✔" if p and p["passed"] else ("…" if p else " ")
-                rows.append([mark, s.code, s.id, s.title])
+                rows.append([mark, s.code, s.id, ui.locale.scenario(s, "title")])
                 styles.append("green" if mark == "✔" else ("yellow" if mark == "…" else ""))
         ui.out("")
         if ui.color:
-            ui.out(ui.bold(f"{d}  ({int(DOMAIN_WEIGHTS[d] * 100)}% of exam)"))
-            ui.out(ui.table(["", "Code", "Scenario", "Title"], rows, styles))
+            ui.out(ui.bold(ui.t("{0}  ({1}% of exam)", ui.t(d), int(DOMAIN_WEIGHTS[d] * 100))))
+            ui.out(ui.table(["", ui.t("Code"), ui.t("Scenario"), ui.t("Title")], rows, styles))
         else:
-            ui.out(f"{d}  ({int(DOMAIN_WEIGHTS[d] * 100)}% of exam)")
+            ui.out(ui.t("{0}  ({1}% of exam)", ui.t(d), int(DOMAIN_WEIGHTS[d] * 100)))
             for mark, code, sid, title in rows:
                 ui.out(f"    {mark} {code:<7} {sid:<42} {title}" if sid else f"  {code}")
     # the hint has to be what works where it is read: a shell command, or just the code at the menu's prompt
-    ui.out(ui.dim(f"\nStart one with its code or id: {'tsh-1' if at_prompt else 'greenray lab tsh-1'}"))
+    ui.out(ui.dim(ui.t("\nStart one with its code or id: {0}", "tsh-1" if at_prompt else "greenray lab tsh-1")))
 
 
 def show_progress(ui: UI) -> None:
@@ -52,37 +52,62 @@ def show_progress(ui: UI) -> None:
         clean = sum(bool(data["scenarios"].get(i, {}).get("clean_passes")) for i in ids)
         alone = sum(bool(data["scenarios"].get(i, {}).get("independent_passes")) for i in ids)
         rows.append(
-            [d, f"{ui.bar(done, len(ids), 12)} {done}/{len(ids)}", f"{clean}/{len(ids)}", f"{alone}/{len(ids)}"]
+            [ui.t(d), f"{ui.bar(done, len(ids), 12)} {done}/{len(ids)}", f"{clean}/{len(ids)}", f"{alone}/{len(ids)}"]
         )
     ui.out("")
     if ui.color:
-        ui.out(ui.table(["Domain", "Passed", "Without hints", "Unguided incidents"], rows))
+        ui.out(ui.table([ui.t("Domain"), ui.t("Passed"), ui.t("Without hints"), ui.t("Unguided incidents")], rows))
     else:
-        ui.out("Hands-on scenarios by domain")
+        ui.out(ui.t("Hands-on scenarios by domain"))
         for domain, passed_cell, clean_cell, alone_cell in rows:
             ui.out(
-                f"  {domain:<36} passed {passed_cell.split()[-1]}   without hints {clean_cell}   "
-                f"as an incident, unguided {alone_cell}"
+                ui.t(
+                    "  {0:<36} passed {1}   without hints {2}   as an incident, unguided {3}",
+                    domain,
+                    passed_cell.split()[-1],
+                    clean_cell,
+                    alone_cell,
+                )
             )
     nxt = study.recommend(data, limit=1)
     if nxt:
-        ui.out(ui.dim(f"  next up: {nxt[0].command}"))
+        ui.out(ui.dim(ui.t("  next up: {0}", nxt[0].command)))
     if reflect.count():
-        ui.out(ui.dim(f"  your notes: {reflect.count()} scenario(s) in {reflect.notes_dir()}"))
+        ui.out(ui.dim(ui.t("  your notes: {0} scenario(s) in {1}", reflect.count(), reflect.notes_dir())))
 
-    ui.out(ui.bold("\nExams"))
+    ui.out(ui.bold(ui.t("\nExams")))
     if not data["exams"]:
-        ui.out("  none yet. Try: greenray mock")
+        ui.out(ui.t("  none yet. Try: greenray mock"))
     for e in data["exams"][-10:]:
-        domains = "  ".join(f"{d.split()[0]}:{v}" for d, v in e["per_domain"].items())
+        domains = "  ".join(
+            f"{ui.t(d) if ui.locale.chinese and d in DOMAINS else d.split()[0]}:{v}" for d, v in e["per_domain"].items()
+        )
+        kind = e.get("kind", "questions")
+        if kind in ("questions", "drill", "mock", "labs"):
+            kind = ui.t(kind)
         ui.out(
-            f"  {e['date']}  {e.get('kind', 'questions'):<9} {e['score']:5.1f}%  "
-            f"({e['correct']}/{e['total']} Q, {e['minutes']} min)  {domains}"
+            ui.t(
+                "  {0}  {1:<9} {2:5.1f}%  ({3}/{4} Q, {5} min)  {6}",
+                e["date"],
+                kind,
+                e["score"],
+                e["correct"],
+                e["total"],
+                e["minutes"],
+                domains,
+            )
         )
 
     weak = study.weakest_domain(data)
     if weak:
         worst, pct = weak
         ui.out(
-            ui.yellow(f'\nWeakest domain (last 5 exams): {worst} ({pct:.0f}%). Drill it: greenray exam -d "{worst}"')
+            ui.yellow(
+                ui.t(
+                    '\nWeakest domain (last 5 exams): {0} ({1:.0f}%). Drill it: greenray exam -d "{2}"',
+                    ui.t(worst) if worst in DOMAINS else worst,
+                    pct,
+                    worst,
+                )
+            )
         )

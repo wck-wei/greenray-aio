@@ -20,8 +20,9 @@ from dataclasses import dataclass, field
 from .. import config
 from ..commands import HELP
 from ..commands import names as command_names
-from ..content import guides, solutions
+from ..content import guides
 from ..content import scenarios as sc
+from ..content.localization import catalog
 from ..content.scenarios import Scenario
 from ..core.errors import CommandError, InputCancelled
 from ..core.shell import Shell
@@ -165,32 +166,58 @@ def show_briefing(
     ui: UI, s: Scenario | None, exam: bool = False, incident: bool = False, objectives_revealed: bool = False
 ) -> None:
     if not s:
-        ui.out(ui.panel("A healthy 4-node DGX H100 cluster managed by BCM. Nothing is graded.", title="Sandbox"))
+        ui.out(
+            ui.panel(
+                ui.t("A healthy 4-node DGX H100 cluster managed by BCM. Nothing is graded."), title=ui.t("Sandbox")
+            )
+        )
         return
     if s.variants and s.variant_index is None:
         raise ValueError(f"{s.id}: a variant must be picked before the briefing is shown")
-    body = [s.briefing.rstrip()]
+    briefing = ui.locale.scenario(s, "briefing").rstrip()
+    objectives = ui.locale.scenario(s, "objectives")
+    if exam and ui.locale.chinese:
+        resources = ui.locale.scenario(s, "resources")
+        body = [
+            ui.bold(ui.t("Scenario description")),
+            briefing,
+            "",
+            ui.bold(ui.t("Required resources")),
+            *(f"  • {resource}" for resource in resources),
+            "",
+            ui.bold(ui.t("Objectives:")),
+            *(f"  • {objective}" for objective in objectives),
+        ]
+        ui.out("")
+        ui.out(ui.panel("\n".join(body), title=ui.t("Instruction panel"), subtitle=ui.t(s.domain)))
+        ui.out(ui.dim(ui.t("Use task to reopen the instruction panel or help for lab commands.")))
+        return
+    body = [briefing]
     if s.objectives and (not incident or objectives_revealed):
-        body += ["", ui.bold("Objectives:"), *(f"  • {o}" for o in s.objectives)]
+        body += ["", ui.bold(ui.t("Objectives:")), *(f"  • {o}" for o in objectives)]
     if incident:
-        body += ["", INCIDENT_GOAL]
+        body += ["", ui.t("INCIDENT_GOAL") if ui.locale.chinese else INCIDENT_GOAL]
         if not objectives_revealed:
             body.append(
                 ui.dim(
-                    "The success criteria are hidden because they would point at the cause. "
-                    "`objectives` reveals them (this attempt then counts as guided)."
+                    ui.t(
+                        "The success criteria are hidden because they would point at the cause. `objectives` reveals them (this attempt then counts as guided)."
+                    )
                 )
             )
-        title = f"Incident report {ticket_number(s)} · {SEVERITY.get(s.difficulty, 'Sev 3')}"
-        subtitle = f"{s.domain} · reported via monitoring and user tickets"
+        title = ui.t("Incident report {0} · {1}", ticket_number(s), ui.t(SEVERITY.get(s.difficulty, "Sev 3")))
+        subtitle = ui.t("{0} · reported via monitoring and user tickets", ui.t(s.domain))
     else:
-        title = s.title
-        subtitle = s.domain if exam else f"{s.code} · {s.domain} · {s.difficulty} · ~{s.time_limit_min} min"
+        title = ui.locale.scenario(s, "title")
+        domain = ui.t(s.domain)
+        subtitle = (
+            domain if exam else ui.t("{0} · {1} · {2} · ~{3} min", s.code, domain, ui.t(s.difficulty), s.time_limit_min)
+        )
         if s.variant_label and not exam:
-            subtitle += f" · {s.variant_label}"
+            subtitle += f" · {ui.variant_label(s)}"
     ui.out("")
     ui.out(ui.panel("\n".join(body), title=title, subtitle=subtitle, style="yellow" if incident else "green"))
-    ui.out(ui.dim("Type 'help' for lab commands, 'explain <command>' to learn a command.\n"))
+    ui.out(ui.dim(ui.t("Type 'help' for lab commands, 'explain <command>' to learn a command.\n")))
 
 
 KIND_TAG = {"safety": "safe practice", "evidence": "evidence"}
@@ -202,6 +229,7 @@ def show_results(
     hide_unmet: bool = False,
     kinds: list[str] | None = None,
     untouched: set[str] | None = None,
+    scenario: Scenario | None = None,
 ) -> None:
     """Print check results. ``hide_unmet`` keeps unmet criteria secret (incident mode).
 
@@ -213,45 +241,58 @@ def show_results(
     kinds = kinds or ["outcome"] * len(results)
     untouched = untouched or set()
     rows, styles, unmet = [], [], 0
-    for (desc, ok, err), kind in zip(results, kinds):
+    labels = [desc for desc, _, _ in results]
+    if ui.locale.chinese and scenario is not None:
+        labels = ui.locale.scenario(scenario, "checks")
+        if len(results) > len(labels):
+            labels = [ui.t("Cluster state is inconsistent. Run reset."), *labels]
+            kinds = ["outcome", *kinds]
+    for (desc, ok, err), kind, label in zip(results, kinds, labels):
         if hide_unmet and not ok:
             unmet += 1
             continue
-        tag = KIND_TAG.get(kind)
-        label = desc + (f"  ({err})" if err and debug else "")
+        tag = ui.t(KIND_TAG[kind]) if kind in KIND_TAG else None
+        if err and debug:
+            label += f"  ({err})" if not ui.locale.chinese else "  " + ui.t("Check evaluation failed.")
+        if ui.locale.chinese and not ok and tag:
+            label = ui.t(
+                "Insufficient diagnostic evidence: {0}" if kind == "evidence" else "Unsafe operation: {0}", label
+            )
         held = ok and desc in untouched and kind == "outcome"
         if held:
-            label += "  (true from the start)"
+            label += ui.t("  (true from the start)")
         if ui.color:
             rows.append(["✓" if ok else "✗", f"[{tag}] {label}" if tag else label])
             styles.append("dim" if held else ("green" if ok else "red"))
         else:
-            ui.out(f"  {'PASS' if ok else 'FAIL'}  {f'[{tag}] ' if tag else ''}{label}")
+            ui.out(f"  {ui.t('PASS' if ok else 'FAIL')}  {f'[{tag}] ' if tag else ''}{label}")
     if unmet:
         noun = "criterion" if unmet == 1 else "criteria"
-        line = f"{unmet} more success {noun} not met yet"
+        line = ui.t(f"{{0}} more success {noun} not met yet", unmet)
         if ui.color:
             rows.append(["…", line])
             styles.append("dim")
         else:
             ui.out(f"  ....  {line}")
     if rows:
-        ui.out(ui.table(["", "Success criteria"], rows, styles))
+        ui.out(ui.table(["", ui.t("Success criteria")], rows, styles))
 
 
 def show_solution(ui: UI, s: Scenario, title: str = "Reference solution") -> None:
     if not s.has_solution:
-        ui.out(ui.yellow("\n" + solutions.missing_message()))
+        ui.out(ui.yellow("\n" + ui.locale.missing_solutions()))
         return
     steps = "\n".join("$ " + step.rstrip("\n").replace("\n", "\n  ") for step in s.solution)
     ui.out("")
-    ui.out(ui.panel(steps, title=title, style="cyan"))
-    if s.explanation:
-        ui.out(ui.panel(s.explanation.rstrip(), title="Why", style="green"))
-    if s.edge_cases:
-        ui.out(ui.panel("\n".join(f"• {e}" for e in s.edge_cases), title="Edge cases / exam traps", style="yellow"))
+    ui.out(ui.panel(steps, title=ui.t(title), style="cyan"))
+    explanation = ui.locale.solution_prose(s, "explanation")
+    edge_cases = ui.locale.solution_prose(s, "edge_cases")
+    if explanation:
+        ui.out(ui.panel(explanation.rstrip(), title=ui.t("Why"), style="green"))
+    if edge_cases:
+        ui.out(ui.panel("\n".join(f"• {e}" for e in edge_cases), title=ui.t("Edge cases / exam traps"), style="yellow"))
     if s.references:
-        ui.out(ui.dim("References: " + "; ".join(s.references)))
+        ui.out(ui.dim(ui.t("References: ") + "; ".join(s.references)))
 
 
 def your_commands(session: LabSession, limit: int = 15) -> list[str]:
@@ -260,18 +301,24 @@ def your_commands(session: LabSession, limit: int = 15) -> list[str]:
     for line in session.shell.ctx.history:
         if not out or out[-1] != line:
             out.append(line)
-    return out if len(out) <= limit else out[:limit] + [f"... and {len(out) - limit} more"]
+    if len(out) <= limit:
+        return out
+    more = session.ui.t("... and {0} more", len(out) - limit) if session.ui else f"... and {len(out) - limit} more"
+    return [*out[:limit], more]
 
 
 def show_debrief(ui: UI, session: LabSession, passed: bool, identity_hidden: bool) -> None:
     s = session.scenario_required
     if identity_hidden:
-        ui.out(ui.bold(f"\nThis incident was: {s.title}") + ui.dim(f"  ({s.id}, ticket {ticket_number(s)})"))
+        ui.out(
+            ui.bold(ui.t("\nThis incident was: {0}", ui.locale.scenario(s, "title")))
+            + ui.dim(ui.t("  ({0}, ticket {1})", s.id, ticket_number(s)))
+        )
     if s.variant_label:
         ui.out(
             ui.dim(
-                f"You had {s.variant_label}; a new run gives you another"
-                + (", and `retry` does too." if identity_hidden else ".")
+                ui.t("You had {0}; a new run gives you another", ui.variant_label(s))
+                + (ui.t(", and `retry` does too.") if identity_hidden else "。" if ui.locale.chinese else ".")
             )
         )
     show_solution(ui, s, title="Debrief: reference solution and edge cases" if passed else "Reference solution")
@@ -280,14 +327,15 @@ def show_debrief(ui: UI, session: LabSession, passed: bool, identity_hidden: boo
         ui.out(
             ui.panel(
                 "\n".join(f"$ {line}" for line in mine),
-                title="Your commands (compare them with the reference)",
+                title=ui.t("Your commands (compare them with the reference)"),
                 style="blue",
             )
         )
     ui.out(
         ui.dim(
-            "Note: the grader checks that your diagnostic commands were run, and where an objective "
-            "says so, that they ran before the change. Diagnose before you change things."
+            ui.t(
+                "Note: the grader checks that your diagnostic commands were run, and where an objective says so, that they ran before the change. Diagnose before you change things."
+            )
         )
     )
     done = {sid for sid, rec in progress.load()["scenarios"].items() if rec.get("passed")}
@@ -295,7 +343,11 @@ def show_debrief(ui: UI, session: LabSession, passed: bool, identity_hidden: boo
     if nxt:
         ui.out(
             ui.yellow(
-                f"\nPractise next: greenray incident --id {nxt.code}   (a related problem: {', '.join(sorted(set(nxt.tags) & set(s.tags))) or nxt.domain})"
+                ui.t(
+                    "\nPractise next: greenray incident --id {0}   (a related problem: {1})",
+                    nxt.code,
+                    ", ".join(sorted(set(nxt.tags) & set(s.tags))) or ui.t(nxt.domain),
+                )
             )
         )
 
@@ -343,20 +395,35 @@ def run_shell_line(ui: UI, session: LabSession, line: str, deadline: float | Non
         ui.out(out)
 
 
+def show_commands(ui: UI) -> None:
+    if ui.locale.chinese:
+        ui.out(ui.t("Available commands:") + "\n" + "  " + ", ".join(command_names()))
+    else:
+        ui.out("\n".join(f"  {name:<16} {HELP.get(name, '')}" for name in command_names()))
+
+
 def explain(ui: UI, args: str) -> None:
     name = args.strip().split()[0] if args.strip() else ""
     if not name:
-        ui.out("Usage: explain <command>. Commands with a full guide: " + ", ".join(guides.names()))
+        ui.out(ui.t("Usage: explain <command>. Commands with a full guide: ") + ", ".join(guides.names()))
+        return
+    if ui.locale.chinese and name in command_names():
+        summaries = catalog(ui.locale.language, "commands")
+        summary = summaries.get(name)
+        if summary:
+            ui.out(ui.t("{0}: {1}\n(No detailed guide yet. Try `{2} --help` or `{3} -h`.)", name, summary, name, name))
+        else:
+            ui.out(ui.t("{0} is available in this simulator. Try `{1} --help`.", name, name))
         return
     text = guides.guide(name)
     if text:
         ui.out(text.rstrip())
     elif name in HELP:
-        ui.out(f"{name}: {HELP[name]}\n(No detailed guide yet. Try `{name} --help` or `{name} -h`.)")
+        ui.out(ui.t("{0}: {1}\n(No detailed guide yet. Try `{2} --help` or `{3} -h`.)", name, HELP[name], name, name))
     elif name in command_names():
-        ui.out(f"{name} is available in this simulator. Try `{name} --help`.")
+        ui.out(ui.t("{0} is available in this simulator. Try `{1} --help`.", name, name))
     else:
-        ui.out(f"`{name}` is not a simulated command. `commands` lists what is available.")
+        ui.out(ui.t("`{0}` is not a simulated command. `commands` lists what is available.", name))
 
 
 def _completion_words(incident: bool = False) -> list[str]:
@@ -394,45 +461,56 @@ def run_lab(ui: UI, s: Scenario | None, incident: bool = False, hide_identity: b
         if cmd in ("quit", "q"):
             break
         if cmd in ("help", "?"):
-            ui.out(INCIDENT_HELP if incident else LAB_HELP)
+            ui.out(
+                ui.t("INCIDENT_HELP" if incident else "LAB_HELP")
+                if ui.locale.chinese
+                else INCIDENT_HELP
+                if incident
+                else LAB_HELP
+            )
         elif cmd == "commands":
-            ui.out("\n".join(f"  {n:<16} {HELP.get(n, '')}" for n in command_names()))
+            show_commands(ui)
         elif verb == "explain":
             explain(ui, rest)
         elif s and cmd == "task":
             show_briefing(ui, s, incident=incident, objectives_revealed=session.objectives_revealed)
         elif s and cmd == "reset":
             session.reset()
-            ui.out(ui.yellow("Scenario reset to the broken state. Same attempt: hints used and the timer carry over."))
+            ui.out(
+                ui.yellow(
+                    ui.t("Scenario reset to the broken state. Same attempt: hints used and the timer carry over.")
+                )
+            )
         elif s and incident and cmd == "retry":
             _record(session, False, False, incident)
             session.new_attempt()
             s = session.scenario_required
-            ui.out(ui.yellow(f"Fresh attempt #{session.attempt}: cluster, timer, hints and objectives reset."))
+            ui.out(ui.yellow(ui.t("Fresh attempt #{0}: cluster, timer, hints and objectives reset.", session.attempt)))
             show_briefing(ui, s, incident=True)
         elif s and incident and cmd == "objectives":
             if not session.objectives_revealed and not _confirm(
-                ui, "Reveal the success criteria? They point at the cause, so this attempt counts as guided. [y/N] "
+                ui,
+                ui.t("Reveal the success criteria? They point at the cause, so this attempt counts as guided. [y/N] "),
             ):
                 continue
             session.objectives_revealed = True
-            for o in s.objectives:
+            for o in ui.locale.scenario(s, "objectives"):
                 ui.out(f"  • {o}")
         elif s and cmd == "hint":
             n = session.hints_used
             if n >= len(s.hints):
-                ui.out(ui.dim("No more hints. Type 'solution' to see the answer."))
+                ui.out(ui.dim(ui.t("No more hints. Type 'solution' to see the answer.")))
                 continue
             if (
                 n == len(s.hints) - 1
                 and len(s.hints) > 1
-                and not _confirm(ui, "The last hint is close to the answer. Show it? [y/N] ")
+                and not _confirm(ui, ui.t("The last hint is close to the answer. Show it? [y/N] "))
             ):
                 continue
-            ui.out(ui.yellow(f"Hint {n + 1}/{len(s.hints)}: {s.hints[n]}"))
+            ui.out(ui.yellow(ui.t("Hint {0}/{1}: {2}", n + 1, len(s.hints), ui.locale.scenario(s, "hints")[n])))
             session.hints_used += 1
         elif s and cmd in ("solution", "giveup"):
-            if _confirm(ui, "Reveal the solution? This ends the attempt as not passed. [y/N] "):
+            if _confirm(ui, ui.t("Reveal the solution? This ends the attempt as not passed. [y/N] ")):
                 gave_up = True
                 show_debrief(ui, session, passed=False, identity_hidden=hide_identity)
                 break
@@ -444,6 +522,7 @@ def run_lab(ui: UI, s: Scenario | None, incident: bool = False, hide_identity: b
                 hide_unmet=incident and not session.objectives_revealed,
                 kinds=s.kinds,
                 untouched=session.initially_true,
+                scenario=s,
             )
             mins = (time.time() - session.started) / 60
             if all(ok for _, ok, _ in results):
@@ -452,17 +531,22 @@ def run_lab(ui: UI, s: Scenario | None, incident: bool = False, hide_identity: b
                 ui.out(
                     ui.bold(
                         ui.green(
-                            f"\nAll objectives met in {mins:.1f} min, {how} "
-                            f"(target {s.time_limit_min} min, hints used: {session.hints_used})."
+                            ui.t(
+                                "\nAll objectives met in {0:.1f} min, {1} (target {2} min, hints used: {3}).",
+                                mins,
+                                ui.t(how),
+                                s.time_limit_min,
+                                session.hints_used,
+                            )
                         )
                     )
                 )
                 if mins > s.time_limit_min:
-                    ui.out(ui.yellow("Correct, but slower than the target. Repeat it later for speed."))
+                    ui.out(ui.yellow(ui.t("Correct, but slower than the target. Repeat it later for speed.")))
                 after_pass(ui, session, incident, hide_identity)
                 break
             met = sum(ok for _, ok, _ in results)
-            ui.out(ui.dim(f"\n{met}/{len(results)} criteria met, {mins:.1f} min elapsed."))
+            ui.out(ui.dim(ui.t("\n{0}/{1} criteria met, {2:.1f} min elapsed.", met, len(results), mins)))
         else:
             run_shell_line(ui, session, line)
     if s:
@@ -492,9 +576,9 @@ def after_pass(ui: UI, session: LabSession, incident: bool, hide_identity: bool)
     what = "reference solution, why it works, edge cases"
     if hide_identity:
         what += ", and the scenario's identity"
-    if _yes(ui, f"\nShow the debrief ({what})? [Y/n] "):
+    if _yes(ui, ui.t("\nShow the debrief ({0})? [Y/n] ", ui.t(what))):
         show_debrief(ui, session, passed=True, identity_hidden=hide_identity)
-    if _yes(ui, "\nReflect on it now? Three short questions, not graded. [Y/n] "):
+    if _yes(ui, ui.t("\nReflect on it now? Three short questions, not graded. [Y/n] ")):
         reflect.run(ui, session.scenario_required)
 
 
@@ -519,7 +603,7 @@ def run_exam_lab(ui: UI, session: LabSession, deadline: float, status: Callable[
         left = int((deadline - time.time()) // 60)
         extra = f" · {status()}" if status else ""
         try:
-            line = ui.ask_until(ui.dim(f"[{left}m left{extra}] ") + prompt(ui, session), deadline)
+            line = ui.ask_until(ui.dim(ui.t("[{0}m left{1}] ", left, extra)) + prompt(ui, session), deadline)
         except KeyboardInterrupt:  # cancels the line, as in bash
             ui.out("^C")
             continue
@@ -529,16 +613,16 @@ def run_exam_lab(ui: UI, session: LabSession, deadline: float, status: Callable[
         if cmd in ("back", "quit", "q"):
             return
         if cmd in ("help", "?"):
-            ui.out(EXAM_LAB_HELP)
+            ui.out(ui.t("EXAM_LAB_HELP") if ui.locale.chinese else EXAM_LAB_HELP)
         elif cmd == "commands":
-            ui.out("\n".join(f"  {n:<16} {HELP.get(n, '')}" for n in command_names()))
+            show_commands(ui)
         elif cmd == "task":
             show_briefing(ui, session.scenario, exam=True)
         elif cmd.split(" ")[0] in ("check", "hint", "solution", "giveup", "reset", "explain", "objectives", "retry"):
-            ui.out(ui.dim("Not available during the exam. Your work is graded when you finish."))
+            ui.out(ui.dim(ui.t("Not available during the exam. Your work is graded when you finish.")))
         else:
             try:
                 run_shell_line(ui, session, line, deadline)
             except TimeUp:  # input the command was still waiting for is discarded with it
                 break
-    ui.out(ui.red("\nTime is up."))
+    ui.out(ui.red(ui.t("\nTime is up.")))

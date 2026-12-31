@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from typing import NoReturn
 
 from . import __version__, config
 from .app import progress
@@ -28,6 +29,7 @@ from .app.ui import UI
 from .content import scenarios as sc
 from .content import solutions
 from .content.domains import DOMAINS
+from .content.localization import Locale
 from .content.validate import check_scenario, hint_leaks, structural_problems
 
 MENU = """\
@@ -84,17 +86,17 @@ def _positive(value: str) -> int:
 
 
 def menu(ui: UI) -> None:
-    ui.out(ui.banner(__version__, "Hands-on labs for AI infrastructure operations · NCP-AIO exam prep"))
+    ui.out(ui.banner(__version__, ui.t("Hands-on labs for AI infrastructure operations · NCP-AIO exam prep")))
     data = progress.load()
     if not data["scenarios"] and not data["exams"]:
-        ui.out(ui.dim("First time here? Choose 7: it starts you on the first on-ramp lab. Type help for more."))
+        ui.out(ui.dim(ui.t("First time here? Choose 7: it starts you on the first on-ramp lab. Type help for more.")))
     while True:
         ui.out("")
-        ui.out(ui.panel(MENU, title="Main menu"))
+        ui.out(ui.panel(ui.t("MENU") if ui.locale.chinese else MENU, title=ui.t("Main menu")))
         try:
-            raw = ui.ask("Choice (0-8, q, or help): ").strip()
+            raw = ui.ask(ui.t("Choice (0-8, q, or help): ")).strip()
         except KeyboardInterrupt:
-            ui.out(ui.dim("\n(q leaves; Ctrl-C again at the prompt does nothing)"))
+            ui.out(ui.dim(ui.t("\n(q leaves; Ctrl-C again at the prompt does nothing)")))
             continue
         words = raw.lower().removeprefix("greenray").split()
         choice = MENU_WORDS.get(words[0], words[0]) if words else ""
@@ -102,11 +104,16 @@ def menu(ui: UI) -> None:
             if ui.interactive:
                 ui.out("\033[H\033[2J")
         elif choice in ("help", "?", "h"):
-            ui.out(ui.panel(MENU_HELP.rstrip(), title="How to use GreenRay AIO"))
+            ui.out(
+                ui.panel(
+                    (ui.t("MENU_HELP") if ui.locale.chinese else MENU_HELP).rstrip(),
+                    title=ui.t("How to use GreenRay AIO"),
+                )
+            )
         elif choice == "0":
             for i, d in enumerate(DOMAINS, 1):
-                ui.out(f"  {i}) {d}")
-            k = ui.ask("Domain (blank = any): ").strip()
+                ui.out(f"  {i}) {ui.t(d)}")
+            k = ui.ask(ui.t("Domain (blank = any): ")).strip()
             domain = DOMAINS[int(k) - 1] if k.isdigit() and 1 <= int(k) <= len(DOMAINS) else None
             start_incident(ui, domain=domain)
         elif choice == "1":
@@ -115,7 +122,7 @@ def menu(ui: UI) -> None:
                 list_scenarios(ui, at_prompt=True)
                 ui.set_completer([w for s in sc.load_all() for w in (s.code, s.id)], lambda: None)
                 try:
-                    typed = ui.ask("\nLab code or id (blank to go back): ").split()
+                    typed = ui.ask(ui.t("\nLab code or id (blank to go back): ")).split()
                     # the whole command is what the docs and the list outside the menu show, so take that too
                     while typed and typed[0].lower() in ("greenray", "lab"):
                         typed.pop(0)
@@ -127,14 +134,14 @@ def menu(ui: UI) -> None:
                 try:
                     run_lab(ui, sc.find(key))
                 except KeyError:
-                    ui.out(ui.red(f"No scenario '{key}'. Use a code such as tsh-1 or an id from the list."))
+                    ui.out(ui.red(ui.t("No scenario '{0}'. Use a code such as tsh-1 or an id from the list.", key)))
         elif choice == "2":
             run_mock(ui)
         elif choice == "3":
             run_exam(ui)
         elif choice == "4":
             for i, d in enumerate(DOMAINS, 1):
-                ui.out(f"  {i}) {d}")
+                ui.out(f"  {i}) {ui.t(d)}")
             k = ui.ask("> ").strip()
             if k.isdigit() and 1 <= int(k) <= len(DOMAINS):
                 run_exam(ui, n=20, minutes=40, domain=DOMAINS[int(k) - 1])
@@ -149,7 +156,7 @@ def menu(ui: UI) -> None:
         elif choice == "q":
             return
         elif choice:
-            ui.out(ui.red(f"Unknown choice '{raw}'. Enter a number from the menu, or help."))
+            ui.out(ui.red(ui.t("Unknown choice '{0}'. Enter a number from the menu, or help.", raw)))
 
 
 def start_incident(ui: UI, domain: str | None = None, tag: str | None = None, sid: str | None = None) -> int:
@@ -160,7 +167,11 @@ def start_incident(ui: UI, domain: str | None = None, tag: str | None = None, si
     s = pick_incident(domain=domain, tag=tag)
     if s is None:
         ui.out(
-            ui.red("No scenario matches that domain/topic. Topics are scenario tags, e.g. slurm, kubernetes, bcm, mig.")
+            ui.red(
+                ui.t(
+                    "No scenario matches that domain/topic. Topics are scenario tags, e.g. slurm, kubernetes, bcm, mig."
+                )
+            )
         )
         return 1
     run_lab(ui, s, incident=True, hide_identity=True)
@@ -177,76 +188,121 @@ def doctor(ui: UI) -> int:
     from .content import scenarios as sc
 
     editor = _external_editor("nano")
+    origin = solutions.source()
+    terminal = ui.t(
+        "{0}, colour {1}, {2} columns",
+        ui.t("interactive" if ui.interactive else "not a tty"),
+        ui.t("on" if ui.color else "off"),
+        shutil.get_terminal_size((80, 24)).columns,
+    )
     rows = [
         ("GreenRay AIO", __version__),
         ("Python", f"{platform.python_version()} ({sys.executable})"),
         ("OS", platform.platform()),
-        (
-            "Terminal",
-            f"{'interactive' if ui.interactive else 'not a tty'}, colour {'on' if ui.color else 'off'}, "
-            f"{shutil.get_terminal_size((80, 24)).columns} columns",
-        ),
-        ("Editor", " ".join(editor) if editor else "none found (inline editor will be used)"),
-        ("Solutions", solutions.source()),
+        ("Terminal", terminal),
+        ("Editor", " ".join(editor) if editor else ui.t("none found (inline editor will be used)")),
+        ("Solutions", ui.t(origin) if origin in ("none", "bundled") else origin),
         ("Progress", str(config.home() / "progress.json")),
         ("Scenarios", str(len(sc.load_all()))),
     ]
     for k, v in rows:
-        ui.out(f"{k:<13} {v}")
+        ui.out(f"{ui.t(k):<13} {v}")
     return 0
 
 
 def validate(ui: UI) -> int:
     problems = structural_problems()
     for p in problems:
-        ui.out(ui.red(f"BAD {p}"))
+        ui.out(ui.red(ui.t("BAD {0}", p if not ui.locale.chinese else ui.t("Content validation failed."))))
     if not solutions.available():
         ui.out(
-            ui.yellow("Solutions not available: skipped replaying reference solutions.\n") + solutions.missing_message()
+            ui.yellow(ui.t("Solutions not available: skipped replaying reference solutions.\n"))
+            + ui.locale.missing_solutions()
         )
     else:
         for s in sc.load_all():
             err = check_scenario(s) if s.has_solution else "no reference solution in the solutions repo"
-            ui.out(f"{ui.red('BAD') if err else ui.green('ok ')} {s.id}" + (f": {err}" if err else ""))
+            ui.out(
+                f"{ui.red(ui.t('BAD')) if err else ui.green(ui.t('ok '))} {s.id}"
+                + (ui.t(": {0}", err if not ui.locale.chinese else ui.t("Reference replay failed.")) if err else "")
+            )
             problems += [err] if err else []
         for leak in hint_leaks():
-            ui.out(ui.red(f"BAD {leak}"))
+            ui.out(
+                ui.red(ui.t("BAD {0}", leak if not ui.locale.chinese else ui.t("A hint reveals a reference command.")))
+            )
             problems.append(leak)
-    ui.out(f"\n{len(sc.load_all())} scenarios, {'no' if not problems else len(problems)} problems")
+    ui.out(ui.t("\n{0} scenarios, {1} problems", len(sc.load_all()), ui.t("no") if not problems else len(problems)))
     return 1 if problems else 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="greenray", description="NCP-AIO hands-on practice lab")
-    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    p.add_argument("--no-color", action="store_true", help="plain output (also honours NO_COLOR)")
+class ChineseParser(argparse.ArgumentParser):
+    locale = Locale("zh")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._positionals.title = self.locale.text("positional arguments")
+        self._optionals.title = self.locale.text("options")
+        for action in self._actions:
+            if isinstance(action, argparse._HelpAction):
+                action.help = self.locale.text("Show this help message and exit.")
+
+    def format_usage(self) -> str:
+        return super().format_usage().replace("usage: ", self.locale.text("Usage: "), 1)
+
+    def format_help(self) -> str:
+        return super().format_help().replace("usage: ", self.locale.text("Usage: "), 1)
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}：{self.locale.text('Invalid or incomplete arguments. Use --help for usage.')}\n")
+
+
+def build_parser(lang: str = "en") -> argparse.ArgumentParser:
+    t = Locale(lang).text
+    parser = ChineseParser if lang == "zh" else argparse.ArgumentParser
+    p = parser(prog="greenray", description=t("NCP-AIO hands-on practice lab"))
+    p.add_argument("--lang", choices=("en", "zh", "zh-CN"), help=t("display language (en or zh)"))
+    p.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+        help=t("show program's version number and exit"),
+    )
+    p.add_argument("--no-color", action="store_true", help=t("plain output (also honours NO_COLOR)"))
     sub = p.add_subparsers(dest="cmd")
-    sub.add_parser("list", help="list scenarios by domain")
-    lab = sub.add_parser("lab", help="start a hands-on scenario")
-    lab.add_argument("id", help="scenario code (tsh-1) or id; greenray list shows both")
-    lab.add_argument("--variant", type=int, metavar="N", help="pick variant N of a scenario that has several")
-    inc = sub.add_parser("incident", help="investigate a random incident; root cause, id and title stay hidden")
+    sub.add_parser("list", help=t("list scenarios by domain"))
+    lab = sub.add_parser("lab", help=t("start a hands-on scenario"))
+    lab.add_argument("id", help=t("scenario code (tsh-1) or id; greenray list shows both"))
+    lab.add_argument("--variant", type=int, metavar="N", help=t("pick variant N of a scenario that has several"))
+    inc = sub.add_parser("incident", help=t("investigate a random incident; root cause, id and title stay hidden"))
     inc.add_argument("-d", "--domain", choices=DOMAINS)
-    inc.add_argument("-t", "--topic", help="scenario tag, e.g. slurm, kubernetes, bcm, mig, infiniband")
-    inc.add_argument("--id", help="retry a specific scenario (code or id) as an incident; objectives stay hidden")
-    mock = sub.add_parser("mock", help="full mock exam: 35 questions, then 3 labs, in 120 minutes")
-    mock.add_argument("--labs-only", action="store_true", help="the 3 labs alone in 40 minutes (exam-day pacing)")
-    ex = sub.add_parser("exam", help="timed question drill")
-    ex.add_argument("-n", type=_positive, default=60, help="number of questions (default 60)")
-    ex.add_argument("-m", type=_positive, default=120, help="minutes (default 120)")
+    inc.add_argument("-t", "--topic", help=t("scenario tag, e.g. slurm, kubernetes, bcm, mig, infiniband"))
+    inc.add_argument("--id", help=t("retry a specific scenario (code or id) as an incident; objectives stay hidden"))
+    mock = sub.add_parser("mock", help=t("full mock exam: 35 questions, then 3 labs, in 120 minutes"))
+    mock.add_argument("--labs-only", action="store_true", help=t("the 3 labs alone in 40 minutes (exam-day pacing)"))
+    ex = sub.add_parser("exam", help=t("timed question drill"))
+    ex.add_argument("-n", type=_positive, default=60, help=t("number of questions (default 60)"))
+    ex.add_argument("-m", type=_positive, default=120, help=t("minutes (default 120)"))
     ex.add_argument("-d", "--domain", choices=DOMAINS)
-    sub.add_parser("sandbox", help="healthy cluster, nothing graded")
-    sub.add_parser("progress", help="your scores and weakest domain")
-    sub.add_parser("next", help="what to practise next")
-    sub.add_parser("plan", help="a four-week study schedule covering every scenario")
-    sub.add_parser("validate", help="check scenarios and questions")
-    sub.add_parser("doctor", help="show version, environment and where solutions come from")
+    sub.add_parser("sandbox", help=t("healthy cluster, nothing graded"))
+    sub.add_parser("progress", help=t("your scores and weakest domain"))
+    sub.add_parser("next", help=t("what to practise next"))
+    sub.add_parser("plan", help=t("a four-week study schedule covering every scenario"))
+    sub.add_parser("validate", help=t("check scenarios and questions"))
+    sub.add_parser("doctor", help=t("show version, environment and where solutions come from"))
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    ui = UI(color=not args.no_color, history_file=config.home() / "history")
+    words = list(sys.argv[1:] if argv is None else argv)
+    # Parse the global language option first so help and parser errors use the selected language.
+    selector = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    selector.add_argument("--lang", choices=("en", "zh", "zh-CN"), default="en")
+    requested, rest = selector.parse_known_args(words)
+    lang = "zh" if requested.lang in ("zh", "zh-CN") else "en"
+    args = build_parser(lang).parse_args(rest)
+    ui = UI(color=not args.no_color, history_file=config.home() / "history", lang=lang)
     try:
         if args.cmd is None:
             menu(ui)
@@ -258,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
             s = sc.find(args.id)
             if args.variant is not None:
                 if not 1 <= args.variant <= max(1, len(s.variants)):
-                    ui.out(ui.red(f"{s.id} has {len(s.variants) or 1} variant(s)."))
+                    ui.out(ui.red(ui.t("{0} has {1} variant(s).", s.id, len(s.variants) or 1)))
                     return 1
                 s = s.variant(args.variant - 1) if s.variants else s
             run_lab(ui, s)
@@ -279,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "doctor":
             return doctor(ui)
     except KeyError as e:
-        ui.out(ui.red(f"Unknown scenario {e}. Run: greenray list"))
+        ui.out(ui.red(ui.t("Unknown scenario {0}. Run: greenray list", e)))
         return 1
     except KeyboardInterrupt:
         ui.out("")

@@ -1,0 +1,1471 @@
+# Original GreenRay questions adapted using research/zh-localization-notes.md.
+adm-001:
+  choices:
+  - nvidia-smi -mig 1
+  - nvidia-smi mig -cgi 19 -i 0
+  - nvidia-smi -i 0 -c EXCLUSIVE_PROCESS
+  - nvidia-smi -i 0 -mig 1
+  explanation: -i 0 将模式变更限定在 GPU 0，-mig 1 启用 MIG。
+  question: 在 DGX H100 上仅为 GPU 0 启用 MIG，保留 GPU 1 至 7 的现有模式。应运行哪个命令？
+adm-002:
+  choices:
+  - 每个 GPU 实例中还需创建计算实例，可使用 -cci 或创建 GPU 实例时指定 -C。
+  - 必须重启节点，GPU 实例只在重启后可用。
+  - GPU 0 未启用持久化模式。
+  - 每次修改 MIG 后都需要重启 Fabric Manager。
+  explanation: GPU 实例提供资源分区，计算实例让 CUDA 可以使用其中的计算资源。
+  question: nvidia-smi mig -lgi 能列出 GPU 0 上的七个 GPU 实例，CUDA 应用却看不到可用 MIG 设备。缺少什么？
+adm-003:
+  choices:
+  - '4'
+  - '8'
+  - '16'
+  - '7'
+  explanation: 1g.10gb 是较小的配置规格；一块 H100 80GB 最多可放置七个该规格实例。
+  question: 一块 H100 80GB GPU 在 MIG 模式下最多支持多少个 GPU 实例？
+adm-004:
+  choices:
+  - 7 x 1g.10gb
+  - 3g.40gb + 3g.40gb
+  - 4g.40gb + 4g.40gb
+  - 4g.40gb + 3g.40gb
+  explanation: 两个 4g.40gb 超出可用的 GPU 划分资源。分区还需符合硬件允许的位置。
+  question: 在一块 H100 80GB 上，哪种 MIG 组合不可用？
+adm-005:
+  choices:
+  - 删除计算实例（-dci），再删除 GPU 实例（-dgi），最后关闭 MIG 模式（-mig 0）。
+  - 先关闭 MIG，再删除 GPU 实例和计算实例。
+  - 直接删除 GPU 实例，MIG 模式会自动关闭。
+  - 重启节点，MIG 模式总会在启动时恢复默认。
+  explanation: 按依赖关系拆除实例。先释放工作负载，再删除计算实例和 GPU 实例，最后关闭模式。
+  question: 要将已划分的 MIG 设备恢复为完整 GPU，应按什么顺序操作？
+adm-006:
+  choices:
+  - 执行 nvidia-smi -pm 1。
+  - 开机运行 nvidia-mig-parted，应用声明式配置。
+  - 每次开机启用 MIG 模式，由 NVRAM 恢复实例。
+  - 在 Kubernetes 中启用 GPU Operator 的 MIG 管理器并设置 nvidia.com/mig.config 标签。
+  - 关闭 ECC 模式。
+  explanation: MIG 模式与实例布局分别管理。用启动服务或管理器按声明式配置重建实例。
+  question: 手工创建的 MIG 实例在重启后消失。哪两种方案可自动恢复指定布局？请选择两项。
+adm-007:
+  choices:
+  - nvidia-mig-parted apply -f /etc/mig/config.yaml -c all-1g.10gb
+  - dcgmi mig --apply all-1g.10gb
+  - nvidia-smi mig -f /etc/mig/config.yaml all-1g.10gb
+  - kubectl apply -f /etc/mig/config.yaml
+  explanation: nvidia-mig-parted 使用 -f 指定配置文件、-c 指定配置名称。
+  question: /etc/mig/config.yaml 已定义 all-1g.10gb。哪个命令应用该配置？
+adm-008:
+  choices:
+  - single，全部使用 nvidia.com/gpu。
+  - mixed，按规格公布 nvidia.com/mig-1g.10gb、nvidia.com/mig-3g.40gb 等资源。
+  - none，隐藏所有 MIG 设备。
+  - mixed，全部使用 nvidia.com/gpu，仅通过标签区分。
+  explanation: mixed 策略将不同 MIG 规格公布为不同资源，工作负载可直接按资源名请求。
+  question: 同一 Kubernetes 节点提供多个 MIG 规格。用户需精确申请 1g.10gb 或 3g.40gb。应选择哪种策略，资源如何表示？
+adm-009:
+  choices:
+  - 在 dgx-03 手动执行 nvidia-smi mig，等待 Operator 自动采纳。
+  - 将 ClusterPolicy 的 mig.strategy 设置为 all-1g.10gb。
+  - 用 kubectl label node dgx-03 nvidia.com/mig.config=all-1g.10gb --overwrite，然后核对 nvidia.com/mig.config.state。
+  - 重启 dgx-03 的设备插件 Pod。
+  explanation: MIG 管理器监控节点的 nvidia.com/mig.config，并用状态标签反馈应用结果。
+  question: GPU Operator 已运行 MIG 管理器。怎样将 dgx-03 切换到现有 all-1g.10gb 配置？
+adm-010:
+  choices:
+  - 分别公布两种规格的 MIG 资源。
+  - single 要求节点的 MIG 设备使用同一规格，混用时资源无法正确公布。
+  - Kubernetes 自动切换为 mixed 策略。
+  - 固定公布 21 个 nvidia.com/gpu 资源。
+  explanation: single 面向相同规格的配置。要按规格公布异构实例，应采用 mixed。
+  question: GPU Operator 使用 single 策略，但同一节点存在 3g.40gb 和 2g.20gb 实例。节点会发生什么？
+adm-011:
+  choices:
+  - sacctmgr modify qos normal set MaxTRESPerUser=gres/gpu=8
+  - scontrol update partition=gpu MaxGPUs=8
+  - sbatch --gres=gpu:8 --qos=normal
+  - sacctmgr add user name=* maxgpus=8
+  explanation: QoS 的 MaxTRESPerUser 限定用户可同时使用的资源总量。
+  question: Slurm 已启用记账和限额执行。如何在 normal QoS 下限制单用户同时占用最多 8 块 GPU？
+adm-012:
+  choices:
+  - sacctmgr add user alice account=vision
+  - scontrol create user alice account=vision
+  - useradd -G vision alice
+  - sbatch --account=vision --uid=alice
+  explanation: sacctmgr 管理 Slurm 用户与账户的关联，操作系统用户组无法代替。
+  question: alice 的作业须计入已有 Slurm 账户 vision。哪个命令建立用户关联？
+adm-013:
+  choices:
+  - scancel --nodelist=dgx-04
+  - scontrol update nodename=dgx-04 state=down reason="DIMM replacement"
+  - scontrol update nodename=dgx-04 state=drain reason="DIMM replacement"
+  - 在 dgx-04 执行 systemctl stop slurmd。
+  explanation: DRAIN 停止新的分配，让当前作业继续完成。
+  question: dgx-04 需要更换 DIMM。保留现有作业至结束，并阻止新作业调度，应执行哪个命令？
+adm-014:
+  choices:
+  - scontrol update nodename=dgx-04 state=resume
+  - scontrol reconfigure
+  - sinfo --resume dgx-04
+  - systemctl restart slurmctld
+  explanation: 对节点设置 state=resume，使控制器重新纳入该节点进行调度。
+  question: dgx-04 已完成维修并通过健康验证。哪个命令让它重新接受作业？
+adm-015:
+  choices:
+  - squeue -R
+  - sacct -N
+  - scontrol show partition
+  - sinfo -R
+  explanation: sinfo -R 汇总不可用节点及原因。
+  question: 哪个命令列出 Slurm 中已排空或下线的节点，并显示原因？
+adm-016:
+  choices:
+  - sprio，显示排队作业的优先级因子。
+  - scontrol reboot
+  - nvidia-smi topo -m
+  - sinfo -R
+  - sshare，显示账户份额、使用量和公平共享因子。
+  explanation: sprio 解释作业优先级；sshare 提供用于解释公平共享因子的账户数据。
+  question: Slurm 使用多因子优先级和公平共享。哪两条命令可核对排队顺序和账户资源使用？请选择两项。
+adm-017:
+  choices:
+  - 在 scavenger 分区设置 Priority=0。
+  - 在 cgroup.conf 设置 ConstrainDevices=yes。
+  - 在 slurm.conf 使用 PreemptType=preempt/qos 及 REQUEUE 等抢占方式。
+  - sacctmgr modify qos urgent set Preempt=scavenger
+  - 给每个分区添加 OverSubscribe=FORCE。
+  explanation: 控制器启用基于 QoS 的抢占，urgent 的 Preempt 列表则指定可抢占的 QoS。
+  question: urgent QoS 的作业应能抢占 scavenger 作业，并使被抢占作业重新排队。需配置哪两项？请选择两项。
+adm-018:
+  choices:
+  - PriorityTier=100
+  - Hidden=YES
+  - Default=NO
+  - AllowAccounts=llm,vision
+  explanation: AllowAccounts 启用分区的账户允许列表。
+  question: 新分区 h100-priority 只允许 llm 和 vision 两个 Slurm 账户使用。应设置哪个分区参数？
+adm-019:
+  choices:
+  - 给节点加上 gpu=true 标签。
+  - 将 DGX 节点设为不可调度。
+  - 删除 DGX 节点上的 kube-proxy DaemonSet。
+  - 添加 nvidia.com/gpu=present:NoSchedule 污点，并为 GPU 工作负载添加匹配的容忍度。
+  explanation: NoSchedule 为节点建立准入约束，配置对应容忍度的 Pod 才能通过该约束。
+  question: 如何让普通 Pod 无法进入 DGX 节点，同时允许明确启用该节点池的 GPU 工作负载？
+adm-020:
+  choices:
+  - LimitRange，为每个容器设置默认 1 块 GPU。
+  - 值为 4 的 PriorityClass。
+  - team-a 的 NetworkPolicy。
+  - team-a 的 ResourceQuota，将 requests.nvidia.com/gpu 设为 "4"。
+  explanation: ResourceQuota 按命名空间汇总请求量。LimitRange 只约束单个 Pod 或容器。
+  question: team-a 命名空间内所有 Pod 合计最多使用 4 块 GPU。应配置哪个对象？
+adm-021:
+  choices:
+  - 用 ClusterRoleBinding 绑定 cluster-admin。
+  - 在 research 创建含所需资源及操作的 Role，再用同命名空间的 RoleBinding 绑定用户。
+  - 用 ClusterRoleBinding 绑定 ClusterRole。
+  - 将用户加入 system:masters。
+  explanation: 命名空间内的 Role 和 RoleBinding 限定授权范围，实现最小权限。
+  question: 用户仅需在 research 命名空间创建和删除 Job 与 Pod。应如何授予权限？
+adm-022:
+  choices:
+  - A 的超额工作负载可被抢占，使 B 获得保证配额。
+  - A 的配额永久增加至 12 块。
+  - B 必须等 A 的全部工作负载自然结束。
+  - 集群已满，B 的作业会被拒绝。
+  explanation: 可抢占的超额工作负载可利用闲置容量。有保证配额的项目需要容量时，调度器可回收这些资源。
+  question: Run:ai 项目 A 配额为 8 块 GPU，因资源空闲正在用 12 块。项目 B 提交作业需要自己的 16 块保证配额。预期会发生什么？
+adm-023:
+  choices:
+  - 多节点分布式训练。
+  - 节点池。
+  - 分数 GPU 共享，例如每个工作负载申请 0.25 GPU。
+  - 部门。
+  explanation: 分数 GPU 使多个较小工作负载共享同一块物理 GPU。
+  question: 多个笔记本工作负载各需要一小部分 GPU，硬件不支持 MIG。应使用 Run:ai 的哪项功能？
+adm-024:
+  choices:
+  - 每分钟执行 dcgmi diag -r 4。
+  - 用 dcgmi group -c mygroup -a 0,1,2,3 创建组。
+  - 对组执行 nvidia-smi -pm 1。
+  - 用 dcgmi discovery -c 清除错误。
+  - 用 dcgmi health -g <groupId> -s a 启用监控，再用 dcgmi health -g <groupId> -c 查询。
+  explanation: 健康监测以 DCGM 组为范围。先建组并启用监测，再检查结果。
+  question: 需要用 DCGM 持续监控 GPU 0 至 3 并查询健康检查结果。应执行哪两项操作？请选择两项。
+adm-025:
+  choices:
+  - dcgmi diag
+  - dcgmi stats
+  - dcgmi policy
+  - dcgmi discovery
+  explanation: DCGM policy 按配置条件触发动作，可配合监听器接收事件。
+  question: 希望 DCGM 在组内 GPU 出现双位 ECC 错误或温度超限时通知处理程序。应使用哪项功能？
+adm-026:
+  choices:
+  - 在作业前后用 dcgmi stats 启停作业统计，可放入 Slurm 的 prolog 和 epilog。
+  - 只启用健康监测。
+  - 每个作业完成后运行 dcgmi diag -r 1。
+  - 每个作业开始时运行 nvidia-smi -q。
+  explanation: DCGM 作业统计记录指定时间窗口内的 GPU 数据，适合按作业归档。
+  question: 团队需要按 Slurm 作业记录 GPU 能耗、利用率、显存和 Xid。DCGM 哪项功能适合？
+adm-027:
+  choices:
+  - 在每台计算节点运行 useradd。
+  - 在 cmsh 用户模式或 Base View 创建，由 BCM 的 LDAP 目录统一提供。
+  - 只改软件镜像的 /etc/passwd。
+  - 在 slurm.conf 增加 AllowUsers。
+  explanation: BCM 用 LDAP 管理集群账户，创建后可在节点使用同一身份。
+  question: 通过 BCM 在所有计算节点提供同一个用户账户，应从哪里创建？
+adm-028:
+  choices:
+  - status -n node001..node008
+  - ipmitool -n node001..node008
+  - power status -n node001..node008
+  - sinfo -n node001..node008
+  explanation: power status 查询带外电源状态，-n 指定节点范围。
+  question: 在 cmsh 设备模式通过 BMC 查看 node001 至 node008 的电源状态，应使用哪个命令？
+adm-029:
+  choices:
+  - 对 node005 运行 imageupdate。
+  - 将安装模式改为 NOSYNC。
+  - 执行 grabimage 采集当前文件。
+  - 在设备模式运行 power reset -n node005，或先 power off 再 power on。
+  explanation: 操作系统不可用时，可从 BMC 执行带外电源控制。
+  question: node005 的 SSH 和控制台均不响应，BCM 显示 DOWN。BMC 电源控制已配置。确认可以进行恢复操作后，应在 cmsh 执行什么？
+adm-030:
+  choices:
+  - 用计划任务运行 nvidia-smi dmon 并写入文件。
+  - 在每个 GPU 节点安装 Grafana。
+  - 将 Prometheus 指向设备插件的 gRPC 套接字。
+  - 启用导出器的 ServiceMonitor，例如 dcgmExporter.serviceMonitor.enabled=true。
+  explanation: ServiceMonitor 描述 Prometheus 应发现的指标服务。
+  question: 集群已启用 DCGM 导出器，希望 Prometheus Operator 自动发现 GPU 指标端点。应配置什么？
+adm-031:
+  choices:
+  - DCGM_FI_DEV_FB_USED
+  - DCGM_FI_DEV_GPU_UTIL
+  - DCGM_FI_DEV_GPU_TEMP
+  - DCGM_FI_DEV_POWER_USAGE
+  explanation: DCGM_FI_DEV_GPU_UTIL 表示 GPU 利用率。显存占用、温度和功耗有独立指标。
+  question: Grafana 面板通过 DCGM 获取指标。哪个字段表示 GPU 利用率？
+adm-032:
+  choices:
+  - 将计算模式设为 PROHIBITED。
+  - 关闭 ECC。
+  - 运行 nvidia-persistenced，使 GPU 驱动程序保持初始化。
+  - 启用 MIG。
+  explanation: 持久化服务减少空闲期间卸载、再初始化 GPU 带来的开销。
+  question: 无图形桌面的服务器空闲后首次执行 CUDA 较慢，因为 GPU 驱动程序反复初始化。怎样解决？
+adm-033:
+  choices:
+  - 改用 -pm 0，原命令没有生效。
+  - 修改 VBIOS 固件。
+  - 通过 systemd 或集群管理器在开机时重新应用上限。
+  - 禁用 Fabric Manager。
+  explanation: nvidia-smi -pl 设置的是运行时值，驱动程序重新加载后可能恢复默认。
+  question: 使用 nvidia-smi -pl 设置 GPU 功率上限，重启后恢复到默认值。应怎样持久化？
+adm-034:
+  choices:
+  - 已经生效，无需操作。
+  - 重置 GPU 或重启节点。
+  - 仅重启 nvidia-persistenced。
+  - Run dcgmi diag -r 1
+  explanation: Pending 表示新设置已写入但尚未激活，需要设备重新初始化。
+  question: '已用 nvidia-smi -i 2 -e 1 开启 ECC，查询仍显示 Current: Disabled 和 Pending: Enabled。怎样使更改生效？'
+adm-035:
+  choices:
+  - nvidia-smi -i <id> -c PROHIBITED
+  - nvidia-smi -i <id> -c EXCLUSIVE_PROCESS
+  - nvidia-smi -i <id> -pm 1
+  - nvidia-smi -i <id> -mig 1
+  explanation: EXCLUSIVE_PROCESS 计算模式限制每块 GPU 的并发 CUDA 进程。
+  question: 无作业调度器的共享服务器要求每块 GPU 同一时间仅允许一个进程创建 CUDA 上下文。应使用哪个设置？
+adm-036:
+  choices:
+  - 时间切片。
+  - MIG
+  - CUDA MPS
+  - 让两个服务运行在同一容器内。
+  explanation: 多实例 GPU 提供硬件级资源隔离。时间切片和多进程共享不具备同等隔离。
+  question: 不同客户的推理服务共用一块 H100，要求独立显存和故障隔离。应使用哪种共享方式？
+adm-037:
+  choices:
+  - 每节点公布 32 个 nvidia.com/gpu 资源。
+  - 每个 Pod 获得具备硬件隔离的四分之一显存。
+  - 共享同一 GPU 的 Pod 无显存隔离，一个 Pod 可占用大部分显存。
+  - 时间切片要求先启用 MIG。
+  - 只有 A100 支持时间切片。
+  explanation: 时间切片将可调度资源数按副本数扩大。显存和故障隔离需使用能够提供相应隔离的机制。
+  question: 8 GPU 节点的 GPU Operator 设备插件使用时间切片，将 nvidia.com/gpu 的 replicas 设为 4。下列哪两项正确？请选择两项。
+adm-038:
+  choices:
+  - 关闭 ECC。
+  - 使用 CUDA 多进程服务（MPS），使不同进程的内核并发执行。
+  - 配置七个 1g MIG 实例，每个进程独占一个实例。
+  - 设为 EXCLUSIVE_PROCESS。
+  explanation: MPS 适合可共享资源的小型 GPU 进程，通过并发执行提高利用率。
+  question: 来自同一个作业的多个小型 MPI 进程在一块 GPU 上各自启动小内核，无须隔离。哪项功能可增加并发计算？
+adm-039:
+  choices:
+  - 为该分区附加 QoS，分区 QoS 的限制会与作业自身 QoS 共同作用。
+  - 仅在作业未指定 --qos 时设置默认 QoS。
+  - 仅允许用户请求 gpu-part QoS。
+  - 仅在 PriorityType=priority/basic 时才生效。
+  explanation: 分区 QoS 用于对该分区的作业施加额外限制。
+  question: Slurm 分区行设置 QOS=gpu-part。此设置对作业有何影响？
+adm-040:
+  choices:
+  - CMDaemon 根据自身配置重新生成 slurm.conf，未保留手工添加的分区。
+  - scontrol reconfigure 的变更仅保留 7 天。
+  - 控制器删除一周无作业的分区。
+  - Slurm 自动升级覆盖了配置。
+  explanation: 应把分区定义保存在 BCM 的 WLM 配置中，以便每次生成时包含它。
+  question: BCM 管理的 Slurm 分区通过手工更改 slurm.conf 临时生效，一周后消失。为什么？
+adm-041:
+  choices:
+  - wlm 模式的 Slurm 实例下，通过 jobqueue 子模式添加并提交。
+  - 在 partition 模式添加对象并提交。
+  - 在 category 模式执行 set partition <name>。
+  - 对每个节点执行 set partition。
+  explanation: BCM 将 jobqueue 配置转换为 slurm.conf 的分区定义。
+  question: 在 BCM 管理的 Slurm 上，应在 cmsh 哪一处创建分区以持久保存？
+adm-042:
+  choices:
+  - BCM 警告存在多个默认队列，写出两个 Default=YES；Slurm 使用文件中的最后一个。
+  - BCM 拒绝提交，直到只剩一个默认队列。
+  - 两个队列均作为默认，平均分配作业。
+  - 现有默认队列被删除。
+  explanation: 应检查 WLM 及生成文件中的默认项，并明确保留唯一的期望默认队列。
+  question: 在 cmsh 的 WLM 中提交第二个 default=yes 的队列，同时保留原默认队列。会发生什么？
+adm-043:
+  choices:
+  - 设备对象是否有覆盖类别设置的 softwareimage，使用 device show 或 softwareimage usedby 检查。
+  - 节点的 /etc/apt/sources.list 是否还指向旧仓库。
+  - 节点安装模式是否为 FULL。
+  - 节点 BMC 固件是否最新。
+  explanation: 显式设备属性优先于继承的类别属性。逐节点核对实际使用的镜像。
+  question: dgx-h100 类别已切换镜像并执行 imageupdate -w，但一个节点仍收到旧镜像。应优先检查什么？
+adm-044:
+  choices:
+  - device; foreach -c dgx-h100 (set powercontrol ipmi0; commit)
+  - device; set -c dgx-h100 powercontrol ipmi0; commit
+  - category; use dgx-h100; set powercontrol ipmi0 --nodes; commit
+  - device; for node in $(list); do set powercontrol ipmi0; done
+  explanation: 设备模式的 foreach 可按类别筛选并对每个对象执行操作。
+  question: 在 cmsh 为 dgx-h100 类别的全部节点批量设置 powercontrol 并逐节点提交，应使用哪种写法？
+adm-045:
+  choices:
+  - 提交更新镜像的初始内存盘，节点从新镜像启动时才加载模块。
+  - kernelmodules 只影响头节点。
+  - 必须同时手工编辑每个节点的 /etc/modules。
+  - lsmod 只显示 systemd 启动的模块。
+  explanation: 修改启动配置与在运行中加载模块是两种操作。
+  question: 在 BCM 镜像的 kernelmodules 中加入 nvidia_peermem 并提交，运行中节点的 lsmod 仍无该模块。原因是什么？
+adm-047:
+  choices:
+  - 某节点的条件由假变真时执行一次进入动作，由真变假时执行一次退出动作。
+  - 只要条件为真，每次采样均执行进入动作，否则每次执行退出动作。
+  - 提交时执行进入动作，删除时执行退出动作。
+  - 头节点执行进入动作，计算节点执行退出动作。
+  explanation: 监控触发器根据条件状态的变化触发，避免在每次采样时重复操作。
+  question: BCM 监控触发器的进入动作和退出动作何时执行？
+adm-048:
+  choices:
+  - 节点进入 DRAINING，现有作业可完成，新作业不再调度到该节点。
+  - 立即取消作业。
+  - 将作业重新排队到另一节点。
+  - 暂停作业，直到执行退出动作。
+  explanation: 排空保护现有分配，同时阻止新分配。
+  question: 一个 DGX 节点有作业运行时，BCM 触发了内置 drain 动作。现有作业会怎样？
+adm-049:
+  choices:
+  - device; latestmetricdata -n <node>
+  - monitoring; measurable; show <node>
+  - device; use <node>; show metrics
+  - monitoring; trigger; list -n <node>
+  explanation: 设备模式的 latestmetricdata 展示已采集的最新节点指标。
+  question: 哪个 cmsh 命令可查看 BCM 保存的某节点最新温度、功耗和负载采样？
+adm-050:
+  choices:
+  - 头节点的 BCM 事件（cmsh -c "main; events"）及 CMDaemon 日志。
+  - 只看 /var/log/slurm/slurmctld.log。
+  - 看 /cm/local/apps/cmd/triggers/ 中的独立日志文件。
+  - 此事件不会记录，只能看 Slurm 节点状态。
+  explanation: BCM 的管理事件保留触发上下文，可结合 CMDaemon 日志核对。
+  question: 要查询 BCM 监控触发发生在哪个节点、由什么测量值引起，应查看哪里？
+adm-051:
+  choices:
+  - 在 monitoring 的 action 子模式创建 scriptaction 并提交，再与 drain 一同加入触发器的进入动作。
+  - 只修改 slurm.conf 的 HealthCheckProgram。
+  - 把脚本放进节点的计划任务，BCM 无法执行脚本。
+  - 把脚本加入软件镜像的 kernelmodules 列表。
+  explanation: BCM 允许把多个操作关联到同一触发条件，包括排空和运行自定义脚本。
+  question: BCM 健康检查失败时，需要排空计算节点并运行站点通知脚本。怎样配置？
+ins-001:
+  choices:
+  - cm-chroot-sw-img
+  - cmsh
+  - nvsm
+  - Base View
+  explanation: cmsh 是 BCM 的命令行客户端，可在脚本中调用并提交变更。
+  question: 要从头节点的终端批量修改 BCM 配置，应使用哪个工具？
+ins-002:
+  choices:
+  - FULL
+  - NOSYNC
+  - AUTO
+  - MAIN
+  explanation: FULL 模式按类别磁盘配置重新安装，不要求现有分区已损坏。
+  question: 计算节点换盘后需要强制重新分区、格式化并置备完整镜像。重启前应选择哪个安装模式？
+ins-003:
+  choices:
+  - 节点安装程序仅同步指定软件镜像与本地文件系统的差异。
+  - 清空磁盘并完整复制镜像。
+  - 直接从本地磁盘启动，不连接头节点。
+  - 将头节点的根文件系统以只读 NFS 挂载。
+  explanation: 默认 AUTO 模式保留有效分区，并同步与软件镜像的差异。
+  question: BCM 节点使用默认安装模式，磁盘分区符合类别配置。重启时本地文件系统会如何处理？
+ins-004:
+  choices:
+  - FULL
+  - AUTO
+  - MAIN
+  - NOSYNC
+  explanation: NOSYNC 跳过文件同步，避免在本次启动覆盖节点本地文件。
+  question: node007 有未纳入软件镜像的临时驱动程序修改。需要重启且保留本地更改，应使用哪个安装模式？
+ins-005:
+  choices:
+  - 从任一节点执行 grabimage。
+  - 在 cmsh 设备模式对这些节点或类别执行 imageupdate。
+  - 将节点的安装模式改为 FULL。
+  - 把包复制到 /cm/shared 后逐台重启。
+  explanation: imageupdate 将软件镜像同步到运行中节点。grabimage 的同步方向相反。
+  question: 已在 /cm/images/gpu-image 安装新软件包，16 个运行中节点必须在不重启的情况下获得它。应如何操作？
+ins-006:
+  choices:
+  - 在头节点直接用 apt 安装，节点会继承软件包。
+  - 用 cm-chroot-sw-img /cm/images/<image> 进入镜像后安装。
+  - 通过 SSH 在每个计算节点本地安装。
+  - 在类别的 packages 属性中直接加入包名。
+  explanation: 在镜像的根目录环境中安装，后续置备才会带有该软件包。
+  question: 要在所有 GPU 节点的启动镜像中加入诊断包，应在哪里安装？
+ins-007:
+  choices:
+  - imageupdate
+  - grabimage
+  - clone
+  - commit
+  explanation: grabimage 从节点更新镜像，imageupdate 将镜像推送至节点。
+  question: 管理员已在 node001 验证一组本地文件修改。用哪个 cmsh 命令可将修改采集到软件镜像？
+ins-008:
+  choices:
+  - 逐个设置每个设备的 softwareimage。
+  - 在类别模式设置 dgx-h100 的 softwareimage 并提交。
+  - 将新镜像重命名为 default-image。
+  - 对每个节点执行 grabimage。
+  explanation: 类别配置可由成员节点继承。若存在节点级覆盖，应单独核对。
+  question: 32 个节点都归入 dgx-h100。如何让它们统一使用新镜像 dgx-h100-v2？
+ins-009:
+  choices:
+  - 在设备模式克隆 dgx-07，设置新节点的 MAC 和所需 IP，再提交。
+  - 以 dgx-08 为目标从 dgx-07 执行 grabimage。
+  - 创建 dgx-08 类别并在其上写入 MAC。
+  - 把 /cm/images/default-image 复制为 /cm/images/dgx-08。
+  explanation: 克隆设备可复用设备属性。MAC 和 IP 属于新节点，必须保持唯一。
+  question: 新节点 dgx-08 已接入置备网络，MAC 地址已知。如何沿用 dgx-07 的配置？
+ins-010:
+  choices:
+  - 克隆镜像，在副本中安装新驱动程序，将两节点置于测试类别并重启。
+  - 在头节点安装驱动程序，再重启两个测试节点。
+  - 在 default-image 中直接升级后对全部节点执行 imageupdate。
+  - 将两个节点改为 NOSYNC，再在所有节点安装驱动程序。
+  explanation: 使用独立镜像和测试类别限定变更范围，同时保留原镜像用于回退。
+  question: 生产集群准备升级 CUDA 驱动程序。先用两个节点测试时，哪种 BCM 工作流可控制影响范围？
+ins-011:
+  choices:
+  - Base View 只读，必须使用 cmsh 修改。
+  - Base View 在各计算节点运行，仅管理本机。
+  - cmsh 绕过 CMDaemon 直接修改文件。
+  - 两者均通过 CMDaemon 访问配置，一个界面的变更可在另一个界面看到。
+  explanation: Base View 和 cmsh 是同一管理服务的两种客户端。
+  question: 在 BCM 中通过 Base View 修改了管理对象。关于 cmsh 所能看到的结果，哪项说法正确？
+ins-012:
+  choices:
+  - 只在配置阶段更新头节点固件。
+  - 同时启动两节点以平均分担活动负载。
+  - 让备用头节点接管前能隔离故障活动节点，避免双主。
+  - 让计算节点从 BMC 网络执行 PXE 启动。
+  explanation: 故障切换前可用带外电源控制停止原活动节点，保证只有一个节点提供活动服务。
+  question: 使用 cmha-setup 配置双头节点高可用性时，为何需要两台头节点的 BMC 电源控制权限？
+ins-013:
+  choices:
+  - 3, 2, 1, 4
+  - 2, 1, 3, 4
+  - 2, 3, 4, 1
+  - 2, 3, 1, 4
+  explanation: 先建立置备网络连接，再识别设备并应用其类别配置，最后启动本地系统。
+  question: 为 BCM 节点置备选择正确顺序。1 检查分区并同步镜像，2 用 PXE 启动并取得 DHCP 地址，3 由安装程序识别节点，4 切换到本地根文件系统并启动服务。
+ins-014:
+  choices:
+  - 节点的 GPU 驱动程序是否与头节点一致。
+  - 置备网卡是否接入 BCM 内部网络并被选为首选启动设备。
+  - Slurm 是否在头节点运行。
+  - 软件镜像是否含最新版 CUDA Toolkit。
+  explanation: 错误发生在获取地址之前，应先核对置备网卡和启动顺序。
+  question: '新上架节点报 `PXE-E51: No DHCP or proxyDHCP offers were received`，其他节点置备正常。应先检查什么？'
+ins-015:
+  choices:
+  - 集成置备、集群管理、工作负载编排、监控和健康管理，面向 DGX SuperPOD 等大型 AI 基础架构。
+  - 替代 DGX OS 的 NVIDIA GPU 驱动程序。
+  - 用于对单台 DGX 更新固件。
+  - 在 Kubernetes 中提供 NVLink 域资源的设备插件。
+  explanation: Mission Control 整合 AI 基础架构运维能力，包括 BCM 和 Run:ai 等组件。
+  question: 哪项描述符合 NVIDIA Mission Control 的主要职责？
+ins-016:
+  choices:
+  - slurmdbd
+  - slurmctld
+  - slurmd
+  - slurmrestd
+  explanation: slurmd 在计算节点接收控制器请求并启动作业步骤。
+  question: 在 Slurm 集群中，哪个守护进程必须部署到各计算节点？
+ins-017:
+  choices:
+  - Name=gpu File=/dev/nvidia[0-7]
+  - GresTypes=gpu
+  - Gres=gpu:8
+  - NodeName=dgx-01 Gpus=8
+  explanation: gres.conf 用 Name 和 File 将 GRES 资源关联到设备文件。
+  question: 每个 DGX 有 /dev/nvidia0 至 /dev/nvidia7。手动配置 gres.conf 时，哪一行正确声明 GPU 设备？
+ins-018:
+  choices:
+  - SelectType=select/linear
+  - ConstrainDevices=yes
+  - MpiDefault=pmix
+  - GresTypes=gpu
+  - 在 GPU 节点的 NodeName 行设置 Gres=gpu:8。
+  explanation: 控制器需配置 GresTypes 注册资源类型，并为各节点声明实际可提供的 GRES 数量。
+  question: 计算节点的 gres.conf 正确，但提交 --gres=gpu:1 报 `Invalid generic resource (gres) specification`。slurm.conf 还需哪两项设置？请选择两项。
+ins-019:
+  choices:
+  - 删除所有计算节点的 slurm.conf，使节点自动下载。
+  - 忽略提示，继续使用不同配置。
+  - 只在 dgx-05 重启 munge。
+  - 向所有节点分发相同配置，或使用共享或无本地配置模式，然后让服务重新读取配置。
+  explanation: Slurm 控制器和各计算节点需使用一致的配置。分发后验证运行中的进程已加载变更。
+  question: 控制器单独新增 slurm.conf 参数后，报告 dgx-05 使用不同版本的配置。怎样修复？
+ins-020:
+  choices:
+  - 新节点的 GPU 启用了 MIG。
+  - 新节点的 /etc/munge/munge.key 与控制器不同。
+  - 新节点和控制器的时钟未同步。
+  - slurmdbd 没有运行。
+  - 新节点的 CPU 核心数不同。
+  explanation: MUNGE 凭据要求节点共享密钥，并在有效时间窗口内验证。
+  question: 新增计算节点后，slurmd 无法注册，控制器报 MUNGE 凭据解码错误。哪两项最可能？请选择两项。
+ins-021:
+  choices:
+  - root 所有，权限 0644，所有用户可读。
+  - slurm 所有，权限 0777。
+  - munge 所有，权限 0400，仅该用户可读。
+  - nobody 所有，权限 0600。
+  explanation: 密钥应仅供 MUNGE 服务用户读取。权限过宽可能泄露凭据或使服务拒绝启动。
+  question: /etc/munge/munge.key 应采用怎样的所有者和权限？
+ins-022:
+  choices:
+  - 在所有节点的 /etc/environment 固定 CUDA_VISIBLE_DEVICES=0,1。
+  - 启用 GPU 持久化模式。
+  - 在 cgroup.conf 设置 ConstrainDevices=yes。
+  - 在分区配置 OverSubscribe=YES。
+  - 在 slurm.conf 的 TaskPlugin 中启用 task/cgroup。
+  explanation: 任务 cgroup 插件负责建立作业隔离，ConstrainDevices 使设备访问限制生效。
+  question: 用户在共享 DGX 上申请 2 块 GPU，但作业内仍能使用 8 块。哪两项配置可限制设备访问？请选择两项。
+ins-023:
+  choices:
+  - 只添加备用 slurmctld。
+  - 部署使用 MySQL 或 MariaDB 的 slurmdbd，并在 slurm.conf 指定记账服务。
+  - 部署 Prometheus 和 DCGM 导出器。
+  - 为 /home 配置共享 NFS。
+  explanation: Slurm 的持久作业记账由 slurmdbd 连接数据库提供。
+  question: 要使用公平共享、按账户设置 GPU 限额，并通过 sacct 查作业历史，需要部署什么？
+ins-024:
+  choices:
+  - AccountingStorageEnforce，例如 associations,limits,qos。
+  - PriorityType
+  - SchedulerType
+  - JobAcctGatherType
+  explanation: AccountingStorageEnforce 控制是否执行账户关联、QoS 及限制。
+  question: slurmdbd 已配置，QoS 也定义了 MaxTRESPerUser，但无账户关联的用户仍可提交作业，且限额未生效。应检查哪个参数？
+ins-026:
+  choices:
+  - driver.enabled=false
+  - nfd.enabled=false
+  - validator.enabled=false
+  - toolkit.enabled=false
+  - operator.defaultRuntime=docker
+  explanation: 关闭 Operator 负责的驱动程序和工具包部署，沿用宿主机已配置的组件。
+  question: Kubernetes 节点已预装 NVIDIA 驱动程序和 NVIDIA Container Toolkit，containerd 已配置。安装 GPU Operator 时应设置哪两个 Helm 值？请选择两项。
+ins-027:
+  choices:
+  - NVIDIA Kubernetes 设备插件。
+  - DCGM 导出器。
+  - GPU Feature Discovery
+  - Operator 验证组件。
+  explanation: 设备插件将可分配 GPU 资源注册给 kubelet，以供调度器使用。
+  question: GPU Operator 的哪个组件向 kubelet 注册 nvidia.com/gpu 设备资源？
+ins-028:
+  choices:
+  - GPU Feature Discovery (GFD)
+  - MIG 管理器。
+  - 容器工具包 DaemonSet。
+  - DCGM 导出器。
+  explanation: GPU Feature Discovery 收集 GPU 特征并将其写入节点标签。
+  question: 要按 nvidia.com/gpu.product 标签筛选 GPU 型号，需由 GPU Operator 的哪个组件生成标签？
+ins-029:
+  choices:
+  - gpu-feature-discovery
+  - nvidia-operator-validator
+  - node-feature-discovery-master
+  - nvidia-dcgm-exporter
+  explanation: nvidia-operator-validator 执行组件与 CUDA 工作负载验证。
+  question: 安装 GPU Operator 后，需要验证各节点的驱动程序、容器工具包及设备插件能够共同运行 CUDA。应查看哪个组件的 Pod？
+ins-030:
+  choices:
+  - 卸载现有 NFD，GPU Operator 只支持自身部署的实例。
+  - 保留两套 NFD 实现冗余。
+  - 配置 driver.enabled=false，避免 NFD 与驱动程序冲突。
+  - 设置 nfd.enabled=false，复用现有 NFD。
+  explanation: 同一集群应由一套 NFD 提供节点特征标签，避免重复部署。
+  question: 集群已由其他团队部署了 NFD。安装 GPU Operator 时应怎样处理？
+ins-031:
+  choices:
+  - kube-system 的 nvidia-device-plugin ConfigMap。
+  - 各节点的 kubelet 配置文件。
+  - ClusterPolicy 自定义资源。
+  - NicClusterPolicy 自定义资源。
+  explanation: GPU Operator 按 ClusterPolicy 调整 GPU 软件栈组件。
+  question: 需通过 GPU Operator 更改全局 DCGM 导出器设置。哪个对象描述组件的期望状态？
+ins-032:
+  choices:
+  - kubectl apply -f https://nvcr.io/gpu-operator.yaml
+  - apt install nvidia-gpu-operator && systemctl enable gpu-operator
+  - helm repo add nvidia https://helm.ngc.nvidia.com/nvidia && helm install --wait --generate-name -n gpu-operator --create-namespace nvidia/gpu-operator
+  - docker run nvcr.io/nvidia/gpu-operator --install
+  explanation: 先添加 NVIDIA 的 Chart 仓库，再指定命名空间安装 nvidia/gpu-operator。
+  question: 要从 NVIDIA Helm 仓库将 GPU Operator 安装到独立命名空间，应选择哪组命令？
+ins-033:
+  choices:
+  - RDMA 共享设备插件。
+  - NVIDIA Kubernetes 设备插件。
+  - Slurm 控制器。
+  - DCGM 导出器。
+  - Run:ai 调度器。
+  explanation: GPU 设备插件负责注册设备，DCGM 导出器提供指标，两者均属 GPU Operator 的组件。
+  question: 以下哪两个组件由 NVIDIA GPU Operator 部署和管理？请选择两项。
+ins-034:
+  choices:
+  - 为 Pod 添加 rdma=true 标签。
+  - '在容器资源限制中请求 rdma/rdma_shared_device_a: 1。'
+  - '在资源中请求 nvidia.com/rdma: 1。'
+  - '只设置 hostNetwork: true，不申请资源。'
+  explanation: Pod 应申请设备插件公布的准确资源名，调度后由插件提供设备。
+  question: 'Network Operator 的 NicClusterPolicy 已启用共享插件，节点公布 rdma/rdma_shared_device_a: 63。训练 Pod 怎样获取 RDMA 设备？'
+ins-035:
+  choices:
+  - 启用 driver.rdma.enabled=true，以加载 nvidia_peermem 模块。
+  - 将 mig.strategy 设为 single。
+  - 将 dcgmExporter.serviceMonitor.enabled 设为 true。
+  - 关闭 GPU 设备插件，让 RDMA 插件接管 GPU。
+  explanation: 在该部署方式下，驱动程序的 RDMA 配置负责提供 GPU 对等内存支持。
+  question: Network Operator 提供容器化 OFED，GPU Operator 提供 GPU 软件栈。InfiniBand 已通，但 NCCL 未使用 GPUDirect RDMA。应优先检查哪个 GPU Operator 设置？
+ins-036:
+  choices:
+  - CoreDNS
+  - Multus CNI
+  - kube-proxy
+  - GPU Feature Discovery
+  explanation: Multus CNI 可在默认网络外为 Pod 添加网络接口。
+  question: 每个训练 Pod 除默认集群网络外，还需接入 InfiniBand 或 RoCE。哪个组件支持将 Pod 接到多个网络？
+ins-037:
+  choices:
+  - 运行 nvidia-ctk runtime configure --runtime=docker，再重启 Docker。
+  - nvidia-smi -pm 1
+  - modprobe nvidia-peermem
+  - docker plugin install nvidia
+  explanation: 用 nvidia-ctk 注册 NVIDIA 运行时，重启服务让 Docker 读取配置并探测工具包。
+  question: Ubuntu 的 Docker 主机已安装 NVIDIA Container Toolkit。下一步怎样使 docker run --gpus all 可用？
+ins-038:
+  choices:
+  - 为 Docker 配置运行时后重启 kubelet。
+  - 向 kubelet 添加 --gpus all。
+  - 执行 nvidia-ctk runtime configure --runtime=containerd，再重启 containerd。
+  - 安装 nvidia-docker2 后重启节点。
+  explanation: 使用实际容器引擎对应的配置，重启服务加载生成的运行时设置。
+  question: Kubernetes 节点已安装驱动程序和 NVIDIA Container Toolkit，但 containerd 未配置工具包。应怎样修复？
+ins-039:
+  choices:
+  - 加载 nvidia_fs 模块。
+  - 直接对 Podman 加 --gpus all。
+  - 在 /etc/environment 设置 NVIDIA_VISIBLE_DEVICES=all。
+  - 用 nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml 生成规范，再为 Podman 指定 --device nvidia.com/gpu=all。
+  explanation: CDI 配置描述容器引擎可注入的设备。Podman 用设备名称选择该配置。
+  question: 需要通过 CDI 向 Podman 容器提供 GPU。哪项做法正确？
+ins-040:
+  choices:
+  - 容器镜像标签不存在。
+  - 未安装宿主机 NVIDIA 驱动程序。
+  - GPU 处于 MIG 模式。
+  - 未安装 NVIDIA Container Toolkit，或 Docker 未配置并加载该工具包。
+  explanation: 宿主机 GPU 可见时应继续检查 Docker 运行时以及工具包钩子的注册状态。
+  question: 'Docker 使用 --gpus all 时报告 `could not select device driver "" with capabilities: [[gpu]]`，宿主机 nvidia-smi 正常。最可能的原因是什么？'
+ins-041:
+  choices:
+  - NGC 账户的电子邮件地址。
+  - 使用 API 密钥作为用户名，密码留空。
+  - nvidia
+  - 用户名使用字面量 $oauthtoken，密码使用 API 密钥。
+  explanation: 私有镜像仓库的令牌登录使用固定用户名 $oauthtoken，API 密钥作为密码。
+  question: Docker 从 nvcr.io 拉取私有镜像。已获得 API 密钥，docker login 应使用什么用户名？
+ins-042:
+  choices:
+  - 在 Pod 命名空间为 nvcr.io 创建 docker-registry Secret，使用 $oauthtoken 和 API 密钥。
+  - 只在控制平面执行 docker login nvcr.io。
+  - 为节点添加 nvidia.com/gpu.present=true。
+  - '设置 imagePullPolicy: Never。'
+  - 在 Pod 或 ServiceAccount 的 imagePullSecrets 引用该 Secret。
+  explanation: kubelet 依据 Pod 所在命名空间内的拉取凭据访问私有镜像。
+  question: 私有 NGC 镜像的 Pod 处于 ImagePullBackOff，事件表明身份验证失败。哪两项可恢复拉取？请选择两项。
+ins-043:
+  choices:
+  - 导出 CUDA_VISIBLE_DEVICES。
+  - 执行 docker login nvcr.io。
+  - 执行 ngc config set，提供 API 密钥及组织和团队。
+  - 安装 GPU Operator。
+  explanation: NGC CLI 使用独立的用户配置，Docker 登录信息不会自动配置 NGC CLI。
+  question: 安装 NGC CLI 后，访问组织的模型前应先做什么？
+ins-044:
+  choices:
+  - 只读 ~/.docker/config.json。
+  - 默认读取 ~/.config/enroot/.credentials 中的 netrc 格式凭据。
+  - 读取 /etc/slurm/plugstack.conf。
+  - 读取 slurm.conf 的 NGC_API_KEY。
+  explanation: Enroot 与 Docker 使用不同的登录配置。为实际执行容器的账户配置 nvcr.io 凭据。
+  question: 工作站上的 Docker 可以拉取私有 NGC 镜像，但 Slurm 的 Enroot 报未授权。Enroot 从何读取镜像仓库凭据？
+ins-045:
+  choices:
+  - 在 slurm.conf 注册 GresTypes=pyxis。
+  - 启动名为 pyxis 的 systemd 服务。
+  - 在 plugstack.conf 加载 Pyxis SPANK 插件，并按需重新加载 Slurm 进程。
+  - 在控制端执行 enroot import。
+  explanation: Pyxis 通过 SPANK 注册容器选项，提交节点也必须加载插件配置。
+  question: 已安装 Pyxis 软件包，但 srun 不接受 --container-image。最可能遗漏哪一步？
+ins-047:
+  choices:
+  - 通过 NVSwitch 互连的 8 GPU HGX 或 DGX。
+  - 没有 NVLink 的四卡 PCIe L40S 服务器。
+  - 使用 NVLink 桥接器连接两块 GPU 的工作站。
+  - 任意单 GPU 云虚拟机。
+  explanation: Fabric Manager 负责受支持 NVSwitch 系统的互连初始化。
+  question: 下列哪个系统依赖 NVIDIA Fabric Manager 来运行多 GPU CUDA 作业？
+ins-048:
+  choices:
+  - 在宿主机运行 apt upgrade，等待 DPU 自动更新。
+  - 用 nvidia-smi -f 刷写 BFB。
+  - 从 BCM 头节点用 GPU 软件镜像 PXE 启动 DPU。
+  - 使用宿主机的 RShim 接口，例如 bfb-install --bfb <file>.bfb --rshim rshim0。
+  explanation: RShim 提供宿主机与 DPU 的管理通道，可通过该通道传输 BFB 并置备 Arm 操作系统。
+  question: 需要从宿主机为 BlueField-3 安装新的 DOCA BFB 镜像。应选择哪种做法？
+ins-049:
+  choices:
+  - Run:ai 取代 Kubernetes，可直接安装在裸机。
+  - Run:ai 自带 GPU 驱动程序，安装前需卸载 GPU Operator。
+  - Run:ai 包含托管或自建的控制平面，以及通过 Helm 安装的集群组件；使用 GPU Operator 提供 GPU 支持。
+  - Run:ai 只作为 Slurm 插件安装在头节点。
+  explanation: Run:ai 在 Kubernetes 上编排工作负载，并使用现有 GPU 软件栈。
+  question: 在既有 DGX Kubernetes 集群中部署 NVIDIA Run:ai，哪项说法正确？
+ins-050:
+  choices:
+  - 使用网站提供的 .run 安装程序直接覆盖。
+  - 在容器中用 pip 安装 nvidia-driver。
+  - 排空节点，按 DGX OS 文档从 DGX 软件仓库安装目标分支并重启。
+  - 只更新 CUDA Toolkit，等待内核驱动程序自动更新。
+  explanation: 采用支持的 DGX OS 软件仓库和维护顺序，保留驱动程序及互连组件兼容性。
+  question: DGX OS 需要新版本 GPU 驱动程序以支持新的 CUDA 版本。推荐如何升级？
+ins-051:
+  choices:
+  - 同时更新所有节点。
+  - 工具返回成功后跳过验证。
+  - 在调度器排空节点，确保更新时没有作业运行。
+  - 核对发行说明中的兼容版本和更新顺序，并按要求重启或重新上电。
+  - 更新过程中同时运行 dcgmi diag -r 4。
+  explanation: 维护前应隔离作业影响并验证兼容性，按固件要求应用更新。
+  question: 生产 DGX 节点要更新固件。应采取哪两个步骤？请选择两项。
+ins-052:
+  choices:
+  - 逐节点从源代码编译 Slurm。
+  - 只在头节点安装 Slurm，由 BCM 通过 SSH 转发作业。
+  - 安装 Kubernetes 后由 GPU Operator 自动安装 Slurm。
+  - 使用 cm-wlm-setup 配置工作负载管理器及角色，生成含 GPU GRES 的配置。
+  explanation: BCM 的工作负载管理器安装向导将节点角色和资源声明纳入集群配置。
+  question: 在 BCM 管理的四节点 DGX 集群部署 Slurm，需要配置服务器、计算节点角色及 GPU 资源。应使用什么工作流？
+ins-053:
+  choices:
+  - configurationoverlay 模式中的配置叠加，各自声明适用的节点和类别。
+  - partition 模式中的分区对象。
+  - wlm 模式下的作业队列。
+  - base 分区的 roles 子模式。
+  explanation: 配置叠加定义角色及其作用范围。角色决定哪些节点生成到 Slurm 配置中。
+  question: BCM 的 cm-wlm-setup 已完成。哪些 cmsh 对象负责把 Slurm 服务器、客户端、提交和记账角色分配给头节点与 GPU 类别？
+ins-054:
+  choices:
+  - 负责分配 slurmclient 的配置叠加未涵盖新类别，CMDaemon 重新生成配置时没有这些节点。
+  - 每台节点的镜像都需重新通过 apt 安装 slurmd。
+  - 必须用 scontrol create 把节点添加到分区。
+  - 改变类别会重新生成 MUNGE 密钥。
+  explanation: 先检查节点是否仍继承 Slurm 客户端角色，再确认生成的配置是否包含节点。
+  question: DGX 节点迁入新类别并重启后，在 sinfo 中完全消失。最可能是什么原因？
+ins-055:
+  choices:
+  - GPU 配置叠加提供 GRES 等附加属性，并用优先级处理重叠范围。
+  - 分别作用于头节点与计算节点。
+  - 分别支持 Slurm 23 和 Slurm 20。
+  - 第二个叠加只在第一个删除时作为备份。
+  explanation: 使用专门的 GPU 角色参数，可在共同的客户端角色上增加资源声明。
+  question: cm-wlm-setup 为 GPU 节点生成 slurm-client 和优先级更高的 slurm-client-gpu，二者都分配 slurmclient。这样设计是为了什么？
+ins-057:
+  choices:
+  - 运行 cm-kubernetes-setup --add-user <name> 生成该用户的角色绑定与 kubeconfig。
+  - 直接将 /root/.kube/config 复制到用户主目录。
+  - 运行 kubectl create user 并共享集群管理员令牌。
+  - 把该用户添加到头节点的 docker 组。
+  explanation: 采用 BCM 的用户配置流程生成个人访问凭据与角色绑定。
+  question: BCM 已部署 Kubernetes。如何为现有 BCM 用户配置使用自身身份的 kubectl 访问？
+tsh-001:
+  choices:
+  - 直接恢复节点调度。
+  - 在 Slurm 排空 dgx-06，停止向其分配新作业。
+  - 用 nvidia-smi -pl 降低功率上限。
+  - 删除用户的作业输出。
+  - 重启前使用 nvidia-bug-report.sh 等工具收集诊断证据。
+  explanation: 先隔离调度影响并保留现场。重启可能清除有助于定位 PCIe 掉线的日志。
+  question: dgx-06 上的作业失败，内核报告 Xid 79（`GPU has fallen off the bus`），且 nvidia-smi 无法正常查询该 GPU。应优先执行哪两项操作？请选择两项。
+tsh-002:
+  choices:
+  - 双位、不可纠正的显存 ECC 错误。
+  - NVLink 训练错误。
+  - GPU 从 PCIe 总线掉线。
+  - 用户程序非法访问显存。
+  explanation: Xid 48 指向双位 ECC 错误。进一步检查显存状态和设备健康。
+  question: 内核日志中的 Xid 48 表示什么？
+tsh-003:
+  choices:
+  - 所有节点的 GPU 显存均已损坏。
+  - 该应用或其依赖库存在越界等无效内存访问。
+  - 所有节点的 Fabric Manager 均停止。
+  - InfiniBand 网络性能下降。
+  explanation: Xid 31 表示 GPU 内存页故障。故障随作业迁移而非固定在设备时，应优先检查应用访存。
+  question: 某用户的作业跨 GPU 和节点反复触发 Xid 31，其余用户在相同 GPU 上运行正常。最可能的原因是什么？
+tsh-004:
+  choices:
+  - Xid 63 表示 NVLink 错误，Xid 64 表示链路恢复。
+  - Xid 63 表示应用超时，Xid 64 表示应用重启。
+  - Xid 63 记录重映射或页退役事件，Xid 64 表示写入记录失败。
+  - 两者仅报告频率变化。
+  explanation: 这两个代码分别对应内存修复记录和记录失败。结合行重映射状态判断下一步。
+  question: A100 的同一块 GPU 先后报告 Xid 63 与 Xid 64。如何解读？
+tsh-005:
+  choices:
+  - 重映射已生效，无需操作。
+  - 任何行重映射都应立即申请更换 GPU。
+  - 先排空节点，再重置 GPU 或重启使映射生效，并用诊断验证。
+  - 关闭 ECC 来停止重映射。
+  explanation: Pending 表示映射等待下一次重置。维护后用状态和诊断确认映射已生效。
+  question: 'H100 的 ROW_REMAPPER 报告不可纠正计数为 1，Pending: Yes，Remapping Failure Occurred: No。管理员应如何处置？'
+tsh-006:
+  choices:
+  - 可纠正错误计数为 2。
+  - '不可纠正错误后显示 Pending: Yes。'
+  - '错误计数为 0，且 Pending: No。'
+  - 'Remapping Failure Occurred: Yes'
+  explanation: 'Remapping Failure Occurred: Yes 表明重映射无法完成，需要按硬件支持流程处理。'
+  question: 下列哪项行重映射状态最能说明应更换 GPU？
+tsh-007:
+  choices:
+  - GPU 3 的 NVLink 连接。
+  - 节点的 InfiniBand HCA。
+  - 本机 NVMe 存储。
+  - Slurm 作业记账数据库。
+  explanation: Xid 74 指向 NVLink 错误。先用链路状态和错误计数缩小范围。
+  question: HGX H100 多 GPU 作业变慢，GPU 3 反复报告 Xid 74。应先检查哪一处？
+tsh-008:
+  choices:
+  - 94 可纠正，95 不可纠正。
+  - 94 属于 NVLink，95 属于 PCIe。
+  - 94 的影响限制在故障应用内，其他工作可继续；95 未能隔离错误，需重置 GPU。
+  - 94 需要重启节点，95 无需处理。
+  explanation: 是否限制错误传播决定了其他工作能否继续，及何时需要重置设备。
+  question: H100 的不可纠正显存错误可能伴随 Xid 94 或 95。两者有何区别？
+tsh-009:
+  choices:
+  - 直接认定硬件故障并更换 GPU。
+  - 确认 MIG 模式已变更。
+  - 认定 GPU 已从总线掉线。
+  - 将其视为故障后的通道或进程清理，查找此前的 Xid。
+  explanation: Xid 45 常随先前错误后的清理出现。应保留按时间排序的日志，定位触发事件。
+  question: 作业失败后内核记录 Xid 45。下一步应怎样分析？
+tsh-010:
+  choices:
+  - 单比特可纠正 ECC 错误的发生率偏高。
+  - 发生时钟降频。
+  - MIG 配置失败。
+  - 容器运行时出错。
+  explanation: Xid 92 反映可纠正 ECC 错误率异常，需检查该设备的显存健康。
+  question: 某 GPU 持续报告 Xid 92。该代码指示什么？
+tsh-011:
+  choices:
+  - 用户应用故障导致其 GPU 工作停止，现有证据未显示设备整体故障。
+  - NVSwitch 互连网络已经断开。
+  - GPU 总线掉线，必须更换设备。
+  - 应立即升级节点固件。
+  explanation: 根据 Xid 43 的上下文区分应用故障和持久硬件异常。当前现象随单个应用出现。
+  question: 某用户作业崩溃时出现 Xid 43。该 GPU 上其他作业稳定，DCGM 健康状态正常。什么结论较合理？
+tsh-012:
+  choices:
+  - dcgmi diag -r 1
+  - dcgmi diag -r 4
+  - dcgmi diag -r 3
+  - dcgmi stats -j 1
+  explanation: dcgmi diag -r 1 执行快速诊断，适合先验证软件部署和基本设备状态。
+  question: 执行长时间压力测试前，需要用几秒完成一次 DCGM 软件栈检查。应选哪个命令？
+tsh-013:
+  choices:
+  - 其余 GPU 正常，立即恢复节点。
+  - 改用较短的诊断获得通过结果。
+  - 关闭 GPU 5 的 ECC 后再测试。
+  - 保留排空状态，保存诊断和支持包，检查 ECC 与行重映射并在故障确认后交硬件维护。
+  explanation: 单块 GPU 的不可纠正显存故障也会影响整机作业。保留证据并完成设备验证后再恢复调度。
+  question: 维修后在 dgx-02 运行 dcgmi diag -r 3，只有 GPU 5 的显存测试因 DBE 失败。应如何处置？
+tsh-014:
+  choices:
+  - GPU 2 的 PCIe 链路可能存在信号、插槽或转接板问题，应核对性能和 Xid。
+  - GPU 2 已启用 MIG。
+  - DCGM 导出器未运行。
+  - Slurm 已排空 GPU 2。
+  explanation: 重放意味着链路需要重传数据。结合日志和测量结果判断物理链路状态。
+  question: dcgmi health -g 1 -c 报告 GPU 2 的 PCIe 重放次数过高。该结果提示什么？
+tsh-015:
+  choices:
+  - GPU 过热。
+  - 配置的功率上限偏低，驱动程序限制频率以控制功耗。
+  - InfiniBand 链路降级。
+  - ECC 已关闭。
+  explanation: SW Power Cap 与低于默认值的功率限制相符。先核对配置来源再变更。
+  question: 同型号节点上训练慢 25%。所有 GPU 的 SW Power Cap 为 Active，当前功率上限比默认值低，硬件热降频未激活。最可能的原因是什么？
+tsh-016:
+  choices:
+  - 节点的功率上限。
+  - GPU 4 的气流、风扇、散热器和导热界面。
+  - NCCL 环境变量。
+  - Slurm 分区配置。
+  explanation: 温度与热降频信号指向散热路径。应检查具体设备和机箱冷却状态。
+  question: '相同负载下 GPU 4 为 88 °C，其余 GPU 约 65 °C。仅 GPU 4 显示 HW Thermal Slowdown: Active。应检查什么？'
+tsh-017:
+  choices:
+  - nvidia-smi topo -m
+  - nvidia-smi -L
+  - nvidia-smi -q -d PERFORMANCE
+  - nvidia-smi mig -lgi
+  explanation: nvidia-smi -q -d PERFORMANCE 显示时钟事件原因。
+  question: 要查明当前 GPU 因空闲、功率限制还是温度而降频，应使用哪个命令？
+tsh-018:
+  choices:
+  - InfiniBand 子网管理器。
+  - GPU 是否启用 MIG。
+  - Slurm 的 gres.conf。
+  - nvidia-fabricmanager 服务状态和日志。
+  explanation: 在 NVSwitch 系统中，驱动程序能枚举 GPU 时仍需确认 Fabric Manager 已初始化互连。
+  question: '重启后 DGX H100 的 CUDA 程序均报 `cudaErrorSystemNotReady (802): system not yet initialized`，但 nvidia-smi 可见 8 块 GPU。应先检查什么？'
+tsh-019:
+  choices:
+  - 在所有 GPU 上启用 MIG，以跳过 NVSwitch。
+  - 降级 CUDA Toolkit。
+  - 停用 Fabric Manager，让 CUDA 自动回退到 PCIe。
+  - 安装与新驱动程序版本完全匹配的 Fabric Manager 软件包，然后启动服务。
+  explanation: Fabric Manager 和驱动程序需使用匹配版本，才能在支持的系统上初始化 NVSwitch 互连。
+  question: HGX 驱动程序升级后 nvidia-fabricmanager 启动失败，日志指向版本不匹配。应怎样恢复服务？
+tsh-020:
+  choices:
+  - 子网管理器未运行。
+  - NCCL_IB_HCA 配置错误。
+  - GPU 驱动程序未加载。
+  - 端口没有物理连接，可能是线缆、模块或对端交换机端口故障。
+  explanation: 单个端口处于 Polling 表示物理链路尚未建立，应从端口及对端入手。
+  question: 'dgx-11 的 mlx5_4 端口显示 State: Down、Physical state: Polling、Rate: 10，其余端口均以 400 Gb/s 工作。最可能的原因是什么？'
+tsh-021:
+  choices:
+  - OpenSM 或 UFM 子网管理器未运行或无法访问，端口未获 LID。
+  - 集群的所有线缆均损坏。
+  - 节点之间 GPU 驱动程序不匹配。
+  - 各节点 Fabric Manager 均停止。
+  explanation: 物理链路已建立。接下来要由子网管理器配置端口地址并使其进入 Active。
+  question: InfiniBand 维护后所有端口均为 LinkUp、400 Gb/s，但状态保持 Initializing。最可能是什么原因？
+tsh-022:
+  choices:
+  - 无需干预，每个作业都会重新协商速率。
+  - 重启子网管理器强制设为 400 Gb/s。
+  - 按降级链路处理，用 mlxlink 或 ibdiagnet 检查并维护线缆、光模块及端口。
+  - 用 NCCL_IB_HCA 排除其他所有 HCA。
+  explanation: 端口可以在较低速率下保持活动。链路诊断可定位物理路径问题。
+  question: NDR 网络的其他端口均协商为 400 Gb/s，但某个 Active 端口只达 200 Gb/s，相关 NCCL 性能下降。该如何处理？
+tsh-023:
+  choices:
+  - perfquery
+  - nvidia-smi nvlink -s
+  - ibdiagnet
+  - dcgmi diag -r 1
+  - sinfo -R
+  explanation: perfquery 查询端口计数器，ibdiagnet 提供网络范围诊断和错误报告。
+  question: 怀疑交换机某端口对应的 InfiniBand 线缆有故障。哪两个工具可用来查看 SymbolErrorCounter、LinkDownedCounter 等指标？请选择两项。
+tsh-024:
+  choices:
+  - 各节点内部的 NVLink 均损坏。
+  - NCCL 回退到以太网 TCP，可能未发现可用的 InfiniBand 设备。
+  - GPU 发生热降频。
+  - 消息尺寸过小。
+  explanation: 日志已显示实际使用套接字。检查 HCA 过滤、InfiniBand 开关和容器设备可见性。
+  question: 两台 DGX 的 all_reduce_perf 大消息测试约为 9 GB/s。NCCL_DEBUG=INFO 日志显示 `Using network Socket` 和 eno1。什么最能解释带宽？
+tsh-025:
+  choices:
+  - busbw 总是 algbw 的一半。
+  - algbw 用 NVLink 测量，busbw 用 PCIe 测量。
+  - algbw 为数据量除以时间，busbw 按集合通信模式换算，可与硬件链路带宽比较。
+  - 两者仅显示单位不同。
+  explanation: 总线带宽考虑集合操作产生的链路流量，例如全归约使用与参与进程数相关的系数。
+  question: nccl-tests 输出中的 algbw 和 busbw 有何区别？
+tsh-026:
+  choices:
+  - 取消 NCCL_DEBUG。
+  - 以 ibstat 或 ibdev2netdev 核对实际映射，并将 NCCL_IB_HCA 改为计算网 HCA 列表。
+  - 设置 NCCL_IB_DISABLE=1。
+  - 增加每节点 GPU 数量。
+  explanation: 硬件重新枚举后应核对适配器用途和名称，避免 NCCL 选中存储网络。
+  question: 硬件更换后，mlx5_0 至 mlx5_3 和 mlx5_6 至 mlx5_9 用于计算，mlx5_4、mlx5_5 用于存储。NCCL 仍使用旧列表 mlx5_0 至 mlx5_7，跨节点带宽下降。应如何处理？
+tsh-027:
+  choices:
+  - 确认已启用 MIG。
+  - 确认 slurmdbd 正在运行。
+  - 确认 Prometheus 抓取 DCGM 导出器。
+  - 用 lsmod 检查 nvidia_peermem 是否已加载。
+  - 用 nvidia-smi topo -m 检查 GPU 与 HCA 的 PCIe 拓扑。
+  explanation: GPUDirect RDMA 依赖适当的内核支持及可用的设备拓扑。InfiniBand 连通本身无法证明使用了直接传输。
+  question: 跨节点 NCCL 性能偏低，日志显示 InfiniBand 传输，但没有 GDRDMA。应检查哪两项？请选择两项。
+tsh-028:
+  choices:
+  - GDS 必然拒绝运行，应用应直接失败。
+  - cuFile 可能进入兼容模式，经 CPU 缓冲区中转数据。
+  - nvidia-fs 只为 NVLink 提供功能。
+  - 只有启用 MIG 才能使用 GDS。
+  explanation: 兼容模式保留功能，但 I/O 路径不再从存储直接抵达 GPU。
+  question: 应用通过 cuFile 读取数据，吞吐量与常规读取无异。gdscheck -p 显示未加载 nvidia-fs。发生了什么？
+tsh-029:
+  choices:
+  - 宿主机驱动程序过新。
+  - 启动容器时未请求 GPU，例如未指定 --gpus all 或未使用 NVIDIA 运行时。
+  - 镜像已损坏。
+  - GPU 处于 MIG 模式。
+  explanation: 容器需要显式请求设备并使用配置的运行时，才能访问宿主机 GPU。
+  question: NVIDIA Container Toolkit 已配置，宿主机的 nvidia-smi 正常。直接运行 Docker 中的 PyTorch 镜像执行 nvidia-smi 却看不到 GPU。最可能是什么原因？
+tsh-030:
+  choices:
+  - 节点的 GPU 数量过多。
+  - 缺少 nvidia.com/mig.config 标签。
+  - Prometheus 未抓取该节点。
+  - 宿主机的 NVIDIA Container Toolkit 未安装，或 containerd 未使用对应的运行时注入驱动程序库。
+  explanation: 宿主机枚举和容器内设备访问是两层。插件容器还需要运行时提供 NVML 等驱动程序库。
+  question: 新节点的 NVIDIA 设备插件反复崩溃，日志显示无法加载 NVML。宿主机 nvidia-smi 正常，GPU Operator 配置 driver.enabled=false 和 toolkit.enabled=false。最可能缺少什么？
+tsh-032:
+  choices:
+  - MUNGE 服务是否停止。
+  - 其中四块 GPU 是否在 MIG 模式。
+  - slurm.conf 声明 8 块 GPU，但节点 gres.conf 仅描述 4 块。
+  - 节点分区的时限是否正确。
+  explanation: 控制端声明数量超过节点报告的 GRES，需核对并修正计算节点的设备定义。
+  question: dgx-09 在 sinfo 显示 inval，原因是 `gres/gpu count reported lower than configured (4 < 8)`。nvidia-smi 可看到 8 块健康 GPU。应检查什么？
+tsh-033:
+  choices:
+  - 使用 nvidia-bug-report.sh 生成 nvidia-bug-report.log.gz。
+  - dmesg | tail
+  - nvidia-smi -L > log.txt
+  - dcgmi discovery -l
+  explanation: nvidia-bug-report.sh 汇总驱动程序、内核和系统信息，生成支持包。
+  question: NVIDIA 支持要求提交 GPU 驱动程序问题的完整标准诊断包。应使用哪项工具？
+tsh-034:
+  choices:
+  - 重启所有 GPU 节点。
+  - 收集作业、节点、时段和基线数据，缩小受影响范围。
+  - 在全体节点升级 GPU 驱动程序。
+  - 提高所有用户的公平共享优先级。
+  explanation: 先建立可比较的测量数据，才能区分应用、节点、网络和存储瓶颈。
+  question: 多位用户报告当天训练变慢。应优先采取何种行动？
+tsh-035:
+  choices:
+  - 降低 GPU 功率上限。
+  - 将数据预放到本地 NVMe，或使用速度更高的并行文件系统。
+  - 增加 DataLoader 进程和预取，让读取与计算重叠。
+  - 用 MIG 划分所有 GPU。
+  - 设置 NCCL_IB_DISABLE=1。
+  explanation: 瓶颈位于数据输入路径。提高存储吞吐并让数据准备与计算并行，可减少 GPU 空闲。
+  question: 单节点图像训练的 GPU 利用率在 0% 到 100% 间波动，CPU 的 I/O 等待很高。GPU 等待输入批次，数据来自繁忙 NFS。哪两项最可能改善性能？请选择两项。
+tsh-036:
+  choices:
+  - Slurm
+  - Prometheus
+  - GPUDirect Storage
+  - Helm
+  - NCCL
+  explanation: GPUDirect Storage 优化存储到 GPU 的数据路径，NCCL 提供 GPU 集合通信。
+  question: 下列哪两个技术属于 NVIDIA Magnum IO 数据中心 I/O 软件栈？请选择两项。
+tsh-037:
+  choices:
+  - ibstat
+  - nvidia-smi -q -d ECC
+  - nvidia-smi nvlink -s
+  - sinfo -N -l
+  explanation: nvidia-smi nvlink -s 按 GPU 报告 NVLink 链路状态及速率。
+  question: 某 8 GPU NVSwitch 系统的单节点 all_reduce_perf 带宽明显偏低。要查看每块 GPU 的 NVLink 状态和速率，应使用哪个命令？
+tsh-038:
+  choices:
+  - 关闭 ECC 后再查看 Retired Pages。
+  - A100 不记录显存错误。
+  - A100 页退役只由 Slurm 报告。
+  - 用 nvidia-smi -q -d ROW_REMAPPER 查看行重映射。
+  explanation: A100 及后续相应 GPU 使用行重映射处理显存行问题，应查看该机制的状态和计数。
+  question: 从 V100 迁移到 A100 后，需要查显存错误，但原先使用的 Retired Pages 指标不适用。应查看什么？
+tsh-039:
+  choices:
+  - 用 nvsm show health 和 nvsm show versions 检查各 NVSwitch 的健康及固件。
+  - 用 dcgmi diag -r 1 自动刷新固件。
+  - 重启 Fabric Manager 以修复链路。
+  - 用 ipmitool sel list 列出 NVSwitch 固件版本。
+  explanation: NVSM 提供交换芯片健康与版本证据，可区分 GPU 枚举正常和 NVSwitch 固件异常。
+  question: DGX H100 的单节点 NCCL 带宽约为同类节点的一半，每块 GPU 都有相同九条 NVLink 未激活。Fabric Manager 已运行。哪个工具能进一步确认 NVSwitch 及固件状态？
+tsh-040:
+  choices:
+  - 排空节点，等待作业完成或获授权取消，再安排固件更新和重启，验证 NVSM 与 NCCL 后恢复调度。
+  - 立即强制更新固件，作业可以继续。
+  - 先重启节点让作业重新排队，再更新固件。
+  - 重启 Fabric Manager 以自动修正固件。
+  explanation: 先保护运行中的作业，再实施影响节点的维护。固件和链路状态及基准通过后才恢复调度。
+  question: NVSM 报告 NVSwitch 固件版本不一致，节点仍有作业在运行。哪项操作顺序正确？
+tsh-041:
+  choices:
+  - show health 显示当前健康状态；dump health 在 /tmp 保存含状态、版本和日志的压缩支持包。
+  - show health 为只读，dump health 重置计数器。
+  - show health 只检查 GPU，dump health 检查整个系统。
+  - dump 是 show 的别名。
+  explanation: 实时检查适合初筛，支持包保留排查和提交工单需要的数据。
+  question: nvsm show health 和 nvsm dump health 在输出上有何区别？
+wkl-001:
+  choices:
+  - --nodes=2 --ntasks=2 --gres=gpu:16
+  - --ntasks=8 --gpus=8
+  - --nodes=16 --ntasks-per-node=1 --gpus-per-node=1
+  - --nodes=2 --ntasks-per-node=8 --gpus-per-node=8
+  explanation: 分别指定两个节点、每节点八个任务和每节点八块 GPU。
+  question: '一个批处理作业需要两台 DGX，每台使用 8 块 GPU，且每块 GPU 启动一个任务。应使用哪些 #SBATCH 选项？'
+wkl-002:
+  choices:
+  - '4'
+  - '8'
+  - '2'
+  - '16'
+  explanation: --gres 按节点申请。每节点 4 块 GPU，两节点共 8 块。
+  question: 脚本设置 --nodes=2 和 --gres=gpu:4。作业总共获得多少块 GPU？
+wkl-003:
+  choices:
+  - --hold
+  - --oversubscribe
+  - --exclusive
+  - --requeue
+  explanation: --exclusive 请求独占节点。
+  question: 性能测试需要独占节点的 CPU、内存带宽和网络。应使用哪个 sbatch 选项？
+wkl-004:
+  choices:
+  - 用 sbatch --array=0-199%10 --gres=gpu:1 job.sh，并按 SLURM_ARRAY_TASK_ID 选择分片。
+  - 用循环提交 200 个互不关联的作业。
+  - 运行 sbatch --ntasks=200 --gres=gpu:10 job.sh。
+  - 运行 sbatch --nodes=200 job.sh。
+  explanation: 作业数组为每个分片指定索引，%10 将同时运行的数组任务数限制为 10。
+  question: 同一预处理脚本需要处理 200 个输入分片，每个任务用一块 GPU，同时最多运行 10 个任务。如何提交？
+wkl-005:
+  choices:
+  - SLURM_JOB_ID
+  - SLURM_ARRAY_TASK_ID
+  - SLURM_LOCALID
+  - SLURM_PROCID
+  explanation: SLURM_ARRAY_TASK_ID 是数组元素索引，可用于选择对应输入。
+  question: 在 Slurm 作业数组的脚本中，哪个环境变量给出当前元素索引？
+wkl-006:
+  choices:
+  - 两项资源申请均无效，作业不会启动。
+  - 41822 等待所需资源可用，41823 正等待优先级更高的作业。
+  - 41822 受 QoS 限额阻塞。
+  - 41823 依赖 41822 的结果。
+  explanation: Resources 表示缺少当前可用资源。Priority 表示该作业的调度顺序受其他高优先级作业影响。
+  question: squeue 显示作业 41822 的等待原因为 Resources，41823 的等待原因为 Priority。哪个判断正确？
+wkl-007:
+  choices:
+  - 等待公平共享优先级上升。
+  - 增加 --time。
+  - 添加 --exclusive。
+  - 请管理员恢复节点，或在不固定 dgx-03 的情况下重新提交。
+  explanation: 排空节点不会承接新作业。可恢复节点调度，或解除对该节点的硬性绑定。
+  question: 作业指定 --nodelist=dgx-03，等待原因为 ReqNodeNotAvail。sinfo 显示该节点处于 drain。应如何处理？
+wkl-008:
+  choices:
+  - sbatch --begin=51200 eval.sh
+  - sbatch --after=51200 eval.sh
+  - sbatch --dependency=afterok:51200 eval.sh
+  - sbatch --array=51200 eval.sh
+  explanation: afterok 依赖要求目标作业成功完成后才释放当前作业。
+  question: 评估脚本只应在训练作业 51200 成功完成后运行。应使用哪个提交命令？
+wkl-009:
+  choices:
+  - 分区无可用 GPU。
+  - 启动新作业会超过该用户的 QoS GPU 上限。
+  - carol 的公平共享优先级过低。
+  - 指定节点已排空。
+  explanation: QoS 用户限额按该用户的并发资源使用累计，与分区是否空闲无关。
+  question: carol 已运行两个各用 4 块 GPU 的作业。新作业申请 4 块 GPU，分区仍有空闲资源，但等待原因为 QOSMaxGRESPerUser。原因是什么？
+wkl-010:
+  choices:
+  - 等待集群空闲。
+  - 将作业时限改至 48 小时以内，或改用允许更长作业的分区。
+  - 添加 --exclusive。
+  - 申请多块 GPU 来缩短预计运行时间。
+  explanation: 调度器比较请求的时限与分区上限，预计运行时间不改变该约束。
+  question: gpu 分区的 MaxTime 为 48 小时。作业申请 72 小时后因 PartitionTimeLimit 排队。如何解决？
+wkl-011:
+  choices:
+  - --container-image=nvcr.io#nvidia/pytorch:24.05-py3
+  - --image=nvcr.io/nvidia/pytorch:24.05-py3
+  - --container-image=docker://pytorch:24.05
+  - --docker nvcr.io/nvidia/pytorch:24.05-py3
+  explanation: Pyxis 的 --container-image 可用 nvcr.io#nvidia/pytorch:24.05-py3 指定镜像。
+  question: 集群使用 Pyxis 和 Enroot。要通过 srun 启动 NGC 的 PyTorch 24.05-py3 容器，应使用哪个选项？
+wkl-012:
+  choices:
+  - --container-mounts=/lustre/datasets:/lustre/datasets
+  - --gres=lustre:1
+  - --export=ALL
+  - --container-workdir=/lustre
+  explanation: 用 --container-mounts 将宿主机目录绑定挂载至容器路径。
+  question: Pyxis 容器能启动，但训练脚本找不到宿主机的 /lustre/datasets/imagenet。应加入哪个选项？
+wkl-013:
+  choices:
+  - 在 sbatch 中直接运行 mpirun -np 16，省略 srun。
+  - 通过 SSH 在每个节点运行 docker run。
+  - srun --mpi=none --container-image=... python train.py
+  - srun --mpi=pmix --container-image=... python train.py
+  explanation: 使用 srun 的 PMIx 插件启动分布式任务，使容器内的 MPI 进程获得所需信息。
+  question: Pyxis 多节点训练使用支持 PMIx 的 MPI 库。应如何启动作业步骤？
+wkl-014:
+  choices:
+  - 设置 NVIDIA_VISIBLE_DEVICES=0,1。
+  - '添加 gpu-count: "2" 注解。'
+  - 将 resources.limits 下的 nvidia.com/gpu 设为 2。
+  - 设置 nodeSelector nvidia.com/gpu.count=2。
+  explanation: GPU 设备插件通过扩展资源公布设备数量，容器在 resources.limits 中申请。
+  question: 某 Kubernetes 容器需要两块完整 GPU。怎样在容器规范中声明？
+wkl-015:
+  choices:
+  - 同时设置时 GPU 扩展资源的请求量与限制值必须相等。
+  - nvidia.com/gpu 只能出现在 requests。
+  - Pod 必须使用 mixed MIG 策略。
+  - GPU 数量必须写成字符串。
+  explanation: 扩展资源不可超额承诺，GPU 请求值与限制值必须匹配。
+  question: Pod 为 nvidia.com/gpu 配置 requests 为 1、limits 为 2，API 服务器拒绝该对象。原因是什么？
+wkl-016:
+  choices:
+  - 将 nvidia.com/gpu 设为 1，并使用 nodeSelector mig=3g。
+  - 将 nvidia.com/mig 设为 "3g.40gb"。
+  - 将 nvidia.com/mig-3g.40gb 设为 1。
+  - 将 nvidia.com/gpu 设为 0.43。
+  explanation: mixed 策略按规格公布扩展资源。为目标规格直接申请一个实例。
+  question: GPU Operator 使用 mixed 策略。推理 Pod 需要一个 3g.40gb 实例。如何配置容器的资源限制？
+wkl-017:
+  choices:
+  - 添加键为 nvidia.com/gpu、effect 为 NoSchedule 的容忍度，使用 Exists 或用 Equal 匹配 present。
+  - 将 nodeName 固定为某个 GPU 节点。
+  - 给 Pod 添加 nvidia.com/gpu=present 标签。
+  - 设置 priorityClassName 为 system-node-critical。
+  explanation: 容忍度应匹配污点的键、效果及所需的值。单独配置资源请求不能通过污点约束。
+  question: GPU 节点带有 nvidia.com/gpu=present:NoSchedule 污点。Pod 的调度事件提示三台节点的污点未被容忍，其余节点 GPU 不足。应在 Pod 中增加什么？
+wkl-018:
+  choices:
+  - 请求 nvidia.com/h100 资源。
+  - 设置 CUDA_ARCH=90。
+  - 将节点选择器或节点亲和性限定到 H100 对应的 nvidia.com/gpu.product 标签。
+  - 给 A100 节点添加 NoExecute 污点。
+  explanation: 节点选择器和亲和性可根据实际节点标签限定调度范围。
+  question: 集群同时有 A100 和 H100，由 GPU Feature Discovery 设置产品标签。如何约束作业只到 H100？
+wkl-019:
+  choices:
+  - (1) Job, (2) Deployment
+  - (1) Deployment, (2) Job
+  - (1) DaemonSet, (2) Job
+  - (1) Pod, (2) DaemonSet
+  explanation: Job 跟踪有限任务的完成，Deployment 持续维护服务副本。
+  question: 一个微调作业需运行到完成，另一个推理服务需持续保持多个副本。应分别选用哪些 Kubernetes 对象？
+wkl-020:
+  choices:
+  - Never
+  - Always
+  - IfNotPresent
+  - OnFailure
+  - Retry
+  explanation: Job 支持 Never 或 OnFailure，不能使用会持续重启已完成容器的 Always。
+  question: Kubernetes Job 的 Pod 模板允许哪些 restartPolicy 值？请选择两项。
+wkl-021:
+  choices:
+  - 设备插件未运行。
+  - 无法拉取镜像。
+  - Pod 缺少容忍度。
+  - 每个节点只剩 2 块 GPU，单个 Pod 无法跨节点凑足 4 块。
+  explanation: 调度器在同一个节点上满足一个 Pod 的完整资源请求。
+  question: 三个 GPU 节点各有 8 个可分配 nvidia.com/gpu，其中各有 6 个已分配。请求 4 块 GPU 的 Pod 报 Insufficient nvidia.com/gpu。原因是什么？
+wkl-022:
+  choices:
+  - 将模型文件移入数字版本目录，例如 /models/resnet50/1/model.plan。
+  - 把 config.pbtxt 重命名为 config.yaml。
+  - 将 TensorRT 计划改成其他格式，Triton 不支持计划文件。
+  - 把目录移到 NFS 共享。
+  explanation: Triton 在模型目录的数字版本子目录查找模型文件，模型配置保留在模型目录。
+  question: Triton 已启动但未加载模型。/models/resnet50 下有 config.pbtxt 和 model.plan。应如何修正模型仓库？
+wkl-023:
+  choices:
+  - GET :8002/metrics
+  - GET :8000/v2/health/ready
+  - GET :8001/v2/health/ready
+  - GET :9400/metrics
+  explanation: Triton 的 HTTP 服务默认使用 8000 端口；/v2/health/ready 返回是否已就绪。
+  question: Kubernetes 就绪探针需要判断 Triton 能否在默认 HTTP 端口接受请求。应检查哪个端点？
+wkl-024:
+  choices:
+  - 每次都设置 --privileged 和 --network=host。
+  - 通过 -e NGC_API_KEY 等方式提供 NGC API 密钥，以便下载模型资源。
+  - Slurm 资源分配。
+  - 通过 --gpus all 等方式为容器提供 GPU。
+  - 在所有 GPU 上启用 MIG。
+  explanation: 容器需要模型资源的访问凭据与可用 GPU，具体配置应符合模型要求。
+  question: 使用 Docker 启动 NVIDIA NIM 大语言模型容器。典型部署需提供哪两项？请选择两项。
+wkl-025:
+  choices:
+  - 用 NCCL_IB_HCA=mlx5_0,mlx5_1,mlx5_2,mlx5_3,mlx5_4,mlx5_5,mlx5_6,mlx5_7 选择传输数据的 HCA。
+  - CUDA_LAUNCH_BLOCKING=1
+  - NCCL_IB_DISABLE=1
+  - NCCL_P2P_DISABLE=1
+  - 用 NCCL_SOCKET_IFNAME=eno1 选择套接字引导流量的接口。
+  explanation: NCCL_IB_HCA 限定 InfiniBand 设备，NCCL_SOCKET_IFNAME 选择套接字接口。两者作用不同。
+  question: NCCL 在多节点训练中选错了网络接口。数据网使用 mlx5_0 至 mlx5_7，管理网接口为 eno1。应设置哪两个环境变量？请选择两项。
+wkl-026:
+  choices:
+  - CUDA_VISIBLE_DEVICES=0
+  - NCCL_ALGO=Ring
+  - NCCL_DEBUG=INFO
+  - OMP_NUM_THREADS=1
+  explanation: NCCL_DEBUG=INFO 会记录传输选择与直接传输路径。
+  question: 要确认 NCCL 使用 InfiniBand 还是套接字，并判断是否启用 GPUDirect RDMA，应设置哪个变量？
+wkl-027:
+  choices:
+  - sinfo --mpi
+  - srun --mpi=list
+  - scontrol show mpi
+  - mpirun --version
+  explanation: srun --mpi=list 可查询已安装的插件类型。
+  question: MPI 作业在 srun 启动时失败。哪个命令列出当前 Slurm 支持的 MPI 插件？
+wkl-028:
+  choices:
+  - SLURM_NODEID
+  - SLURM_NTASKS
+  - SLURM_JOB_NUM_NODES
+  - SLURM_LOCALID
+  explanation: SLURM_LOCALID 是任务在当前节点上的局部索引。
+  question: 在每节点启动 8 个 PyTorch 进程并分配 8 块 GPU 时，需要按节点内进程序号选择 GPU。Slurm 提供哪个变量？
+wkl-029:
+  choices:
+  - 由 Docker 镜像名称决定。
+  - 由 Kubernetes 调度到的节点决定。
+  - 由 Slurm 账户决定。
+  - 由提交目标项目以及作业使用保证配额还是超额资源决定。
+  explanation: Run:ai 按项目记账。配额外的可抢占工作负载可在资源需要回收时让出容量。
+  question: Run:ai 训练作业按什么规则计入配额并确定是否可被抢占？
+wkl-030:
+  choices:
+  - GPU 发生 ECC 错误。
+  - 作业达到 Slurm 时限。
+  - Run:ai 不允许单作业使用超过 2 块 GPU。
+  - 作业使用超额资源，因其他项目收回其保证配额而被抢占。
+  explanation: 当保证配额所属项目需要资源时，可抢占从空闲池使用超额 GPU 的作业。
+  question: Run:ai 项目保证配额为 2 块 GPU，一个训练作业使用 4 块。其他项目提交工作后，该作业回到 Pending。最可能是什么原因？
+wkl-031:
+  choices:
+  - 确认 Docker Hub 也发布了镜像副本。
+  - 从源代码重建镜像以移除 NVIDIA 库。
+  - 根据框架支持矩阵核对宿主机驱动程序与容器 CUDA 的兼容性。
+  - 确认新容器支持集群 GPU 的架构。
+  - 关闭 ECC 以腾出更多显存。
+  explanation: 驱动程序、CUDA 版本和硬件架构必须符合新容器的支持矩阵。
+  question: DGX 集群要从旧版 NGC PyTorch 镜像升级到新版 YY.MM-py3。应优先检查哪两项？请选择两项。
+wkl-032:
+  choices:
+  - --gpus 2
+  - --gpus '"device=2,3"'
+  - 只设置 -e CUDA_VISIBLE_DEVICES=2,3，省略 --gpus。
+  - --device /dev/nvidia2-3
+  explanation: 使用 --gpus 的 device 列表明确向容器分配设备。只设环境变量无法替代运行时设备分配。
+  question: 一台 DGX 使用 Docker 和 NVIDIA Container Toolkit。容器只应看到 GPU 2 和 3。应使用哪个 docker run 选项？
+wkl-033:
+  choices:
+  - 8 块 GPU，其中只有 5 和 6 可用。
+  - 除非手动设置 CUDA_VISIBLE_DEVICES，否则无 GPU。
+  - GPU 5 和 6，因缺少设备 0 导致 CUDA 失败。
+  - 可见两块 GPU，从应用视角编号为 0、1。
+  explanation: CUDA 按可见设备顺序重新编号。分配的物理索引不等于进程内的 CUDA 索引。
+  question: 启用了 ConstrainDevices 的 Slurm 节点为作业分配物理 GPU 5 和 6。CUDA 应用通常会看到什么？
+wkl-034:
+  choices:
+  - ssh dgx-01 nvidia-smi
+  - sbatch --gres=gpu:1 bash
+  - srun --gres=gpu:1 --pty bash
+  - scontrol run --gpu bash
+  explanation: srun 的 --gres 申请 GPU，--pty 分配交互式终端。
+  question: 要在计算节点获取一个带 1 块 GPU 的交互式 shell 进行调试，应使用哪个命令？
+wkl-035:
+  choices:
+  - --cpus=1
+  - --ipc=host
+  - --gpus 0
+  - --read-only
+  - 设置 --shm-size=16g 或其他足够大的容量。
+  explanation: 可扩大容器的共享内存，也可使用宿主机 IPC 命名空间。变更 IPC 隔离应符合部署约束。
+  question: Docker 容器中的 PyTorch DataLoader 使用 8 个进程，向 /dev/shm 写入时报 `No space left on device`。哪两个 docker run 选项可以缓解？请选择两项。
+wkl-036:
+  choices:
+  - 将 medium 为 Memory 的 emptyDir 挂载到 /dev/shm，按需设置 sizeLimit。
+  - 增加 resources.limits 的 nvidia.com/gpu。
+  - 添加 shm-size 16Gi 注解。
+  - '设置 hostPID: true。'
+  explanation: 内存型 emptyDir 可给共享内存提供独立挂载点，避免依赖容器默认容量。
+  question: Kubernetes Pod 中的 DataLoader 耗尽 /dev/shm。通常怎样修改 Pod 规范？
+wkl-037:
+  choices:
+  - sinfo -j <jobid>
+  - squeue -j <jobid> --states=all
+  - sacct -j <jobid> --format=JobID,State,ExitCode,Elapsed
+  - scontrol show node <jobid>
+  explanation: sacct 从作业记账记录中读取 State、ExitCode 和 Elapsed。
+  question: 作业已结束并离开 squeue。要查询最终状态、退出码和运行时长，应使用哪个命令？

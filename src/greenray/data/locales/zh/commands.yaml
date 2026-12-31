@@ -1,0 +1,66 @@
+# Terms follow the subsystem sources collected in research/zh-localization-notes.md.
+nvidia-smi: 查询本机 NVIDIA GPU 的健康状态、利用率、功耗、温度和 MIG 配置。
+dcgmi: 通过 DCGM 执行健康检查、诊断、监控和策略操作。
+dmesg: 查看内核环形缓冲区，定位 Xid、PCIe 和设备错误。
+journalctl: 查看 systemd 日志。使用 -u 指定服务。
+systemctl: 查询、启动、停止或设置 systemd 服务。
+sinfo: 查看 Slurm 分区与节点状态。使用 -R 查看排空原因。
+squeue: 查看 Slurm 排队和运行中的作业，核对等待原因。
+scontrol: 查看或更新 Slurm 控制器中的作业、节点和分区配置。
+sbatch: "提交包含 #SBATCH 资源定义的批处理作业。"
+srun: 请求 Slurm 资源或在已分配资源上启动作业步骤。
+sacctmgr: 管理 Slurm 作业记账账户、用户关联、QoS 和限额。
+kubectl: 查询 Kubernetes 资源、事件和日志，或应用资源清单。
+helm: 管理 Kubernetes Chart 仓库、发行版和配置值。
+docker: 管理容器、镜像及 Docker 作业。
+nvidia-ctk: 配置 NVIDIA Container Toolkit 及受支持的容器运行时。
+crictl: 通过 CRI 查看节点上的 Pod 沙箱和容器。
+cmsh: 查询和管理 BCM 的设备、类别、软件镜像和工作负载管理器。
+ibstat: 查看 InfiniBand 适配器端口、物理状态和协商速率。
+mlxlink: 查询端口链路、模块和物理层诊断信息。
+ibdiagnet: 检查整个 InfiniBand 网络的拓扑和错误。
+all_reduce_perf: 用 NCCL 基准测量归约性能和总线带宽。
+mpirun: 按指定主机和进程数量启动 MPI 作业。
+lsmod: 列出已加载的内核模块。
+modprobe: 加载或卸载内核模块。
+ipmitool: 通过 IPMI 查询 BMC 传感器、电源状态及系统事件日志。
+pdsh: 在多个节点上并行执行命令。
+ibdev2netdev: 将 InfiniBand 设备和端口映射到网络接口。
+lsblk: 列出块设备、分区及其挂载点。
+last: 查看近期登录及重启记录。
+nvsm: 查看 DGX 的健康状态和固件版本，也可采集支持包。
+numactl: 查看 NUMA 拓扑和内存或 CPU 的绑定关系。
+df: 查看已挂载文件系统的容量及剩余空间。
+findmnt: 查看挂载树、源设备和挂载选项。
+mount: 显示现有挂载或挂载文件系统。
+enroot: 运行无特权容器，可由 Slurm 的 Pyxis 插件调用。
+runai: 管理 NVIDIA Run:ai 工作负载、项目和 GPU 配额。
+runai-ui: 管理 NVIDIA Run:ai 部门、项目和访问规则。
+gdscheck: 检查 GPUDirect Storage 的平台、驱动程序与文件系统支持。
+mlxconfig: 查看或设置 NVIDIA 网卡和 BlueField DPU 的固件配置。
+ssh: 登录其他节点或在该节点执行命令。
+sacct: 查询 Slurm 作业记账、最终状态、退出码及资源分配。
+salloc: 申请交互式 Slurm 资源分配。
+scancel: 取消 Slurm 作业或发送信号。
+sshare: 查询 Slurm 账户和用户的使用量与公平共享份额。
+sprio: 查看排队作业的优先级及各因子。
+ngc: 配置 NVIDIA NGC 客户端并查询镜像仓库。
+nvidia-bug-report.sh: 收集 NVIDIA 支持所需的 GPU 驱动程序诊断包。
+nv-fabricmanager: 运行 NVIDIA Fabric Manager 服务的二进制文件。
+ibstatus: 查看 InfiniBand 端口状态摘要。
+ibv_devinfo: 通过 RDMA verbs 查询 HCA 及端口属性。
+perfquery: 查看 InfiniBand 端口错误和流量计数器。
+mst: 启动设备访问服务并列出 NVIDIA 网卡的管理路径。
+munge: 生成凭据，用于验证 MUNGE 密钥。
+unmunge: 解码 MUNGE 凭据。
+showmount: 查询 NFS 服务端导出的目录。
+exportfs: 查看或重新加载 NFS 导出配置。
+cm-wlm-setup: 通过 BCM 配置 Slurm 等工作负载管理器。
+cm-kubernetes-setup: 通过 BCM 安装和初始化 Kubernetes。
+cmha: 查看 BCM 头节点高可用性状态。
+cm-chroot-sw-img: 在 BCM 软件镜像的文件系统中运行命令。
+dpkg: 查询本机或软件镜像中的 Debian 软件包。
+apt-get: 刷新软件源索引、安装或更新 Debian 软件包。
+hwticket: 在实验中创建或查看硬件支持工单。
+reseat-cable: 在实验中模拟重新插拔线缆或模块。
+dataloader-bench: 使用当前作业配置单独运行数据加载基准。

@@ -23,6 +23,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from ..content.localization import Locale
 from ..core.shell import Context
 from .console import LabCompleter, LineReader, TimeUp
 
@@ -30,7 +31,8 @@ ACCENT = "green"  # GreenRay brand colour
 
 
 class UI:
-    def __init__(self, color: bool = True, history_file: Path | None = None):
+    def __init__(self, color: bool = True, history_file: Path | None = None, lang: str = "en"):
+        self.locale = Locale(lang)
         if os.name == "nt":
             os.system("")  # enables ANSI escape codes in the Windows console
         self.interactive = sys.stdin.isatty() and sys.stdout.isatty()
@@ -38,6 +40,14 @@ class UI:
         self.history_file = history_file
         self._reader: LineReader | None = None
         self._prompt_timeout: float | None = None  # set by ask_until while its prompt is open
+
+    def t(self, message: str, *values: object) -> str:
+        return self.locale.text(message, *values)
+
+    def variant_label(self, scenario) -> str:
+        if scenario.variant_index is None:
+            return ""
+        return self.t("variant {0} of {1}", scenario.variant_index + 1, len(scenario.variants))
 
     def set_completer(self, words: Iterable[str], context: Callable[[], Context | None]) -> None:
         """Tab completion for the lab shell; no-op without a terminal."""
